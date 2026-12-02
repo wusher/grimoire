@@ -86,11 +86,20 @@ func (c *CLI) reviewHooks(result *RefreshResult) {
 			}
 		}
 		outcome := DeactivateHook(c.Paths, Skill{Kind: HookKind, Name: record.Name})
-		if outcome.Status == ActivationFailed {
-			message += "\ncould not deactivate: " + outcome.Message
-		} else {
+		action := "deactivated"
+		switch outcome.Status {
+		case Deactivated:
 			message += "\ndeactivated; run grimoire cast hook:" + record.Name + " to review and re-activate"
+		case ActivationEdited:
+			action = "still active"
+			message += "\nWARNING: settings entry is STILL ACTIVE and was left in place because it was edited since cast; Grimoire no longer owns it. Review it, and remove it by hand if unwanted, in " + c.Paths.ClaudeSettingsPath()
+		case ActivationAbsent:
+			action = "released"
+			message += "\nno active settings entry remained (" + outcome.Message + "); run grimoire cast hook:" + record.Name + " to review and re-activate"
+		default:
+			action = "deactivation failed"
+			message += "\ncould not deactivate; the settings entry may STILL BE ACTIVE: " + outcome.Message
 		}
-		result.Changes = append(result.Changes, RefreshChange{Action: "deactivated", Name: "hook:" + record.Name, Message: message})
+		result.Changes = append(result.Changes, RefreshChange{Action: action, Name: "hook:" + record.Name, Message: message})
 	}
 }

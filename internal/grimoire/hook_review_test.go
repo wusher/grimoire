@@ -3,6 +3,7 @@ package grimoire
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,5 +118,91 @@ func TestHookReviewConfigOffSkipsAndDefaultsOn(t *testing.T) {
 	cli.Config.Boring = true
 	if code := cli.Run(context.Background(), []string{"update"}); code != 0 || strings.Contains(out.String(), "deactivated") || len(preToolUse(t, paths)) != 1 {
 		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+}
+
+func editSettingsTimeout(t *testing.T, paths Paths) {
+	t.Helper()
+	settings := readSettings(t, paths)
+	group := preToolUse(t, paths)[0].(map[string]any)
+	group["hooks"].([]any)[0].(map[string]any)["timeout"] = 99.0
+	settings["hooks"].(map[string]any)["PreToolUse"] = []any{group}
+	body, _ := json.Marshal(settings)
+	if err := os.WriteFile(paths.ClaudeSettingsPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateWarnsEditedHookEntryIsStillActive(t *testing.T) {
+	paths, origin, _ := reviewFixture(t)
+	editSettingsTimeout(t, paths)
+	changeRunScript(t, origin)
+	code, out := runCLI(t, paths, true, "", "update")
+	if code != 0 || !strings.Contains(out, "STILL ACTIVE") || !strings.Contains(out, "left in place") || !strings.Contains(out, "+echo two") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	if strings.Contains(out, "deactivated") {
+		t.Fatalf("claimed deactivation for a preserved entry: %s", out)
+	}
+	groups := preToolUse(t, paths)
+	if len(groups) != 1 {
+		t.Fatalf("edited entry not preserved: %v", groups)
+	}
+	if got := groups[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["timeout"]; got != 99.0 {
+		t.Fatalf("timeout=%v", got)
+	}
+	if ownership, _ := configuredOwnership(paths); len(ownership.Hooks) != 0 {
+		t.Fatalf("ownership kept: %#v", ownership)
+	}
+}
+
+func TestReviewHooksReportsEachDeactivationStatusTruthfully(t *testing.T) {
+	cases := []struct {
+		name    string
+		prepare func(t *testing.T, paths Paths)
+		action  string
+		want    []string
+		not     []string
+		active  int
+	}{
+		{"deactivated", func(*testing.T, Paths) {}, "deactivated", []string{"deactivated; run grimoire cast hook:guard"}, []string{"STILL ACTIVE"}, 0},
+		{"edited", editSettingsTimeout, "still active", []string{"STILL ACTIVE", "left in place"}, []string{"deactivated"}, 1},
+		{"gone", func(t *testing.T, paths Paths) {
+			t.Helper()
+			if err := os.WriteFile(paths.ClaudeSettingsPath(), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "released", []string{"no active settings entry remained"}, []string{"deactivated", "STILL ACTIVE"}, 0},
+		{"failed", func(t *testing.T, paths Paths) {
+			t.Helper()
+			if err := os.WriteFile(paths.ClaudeSettingsPath(), []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "deactivation failed", []string{"could not deactivate", "may STILL BE ACTIVE"}, []string{"deactivated;"}, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			paths, origin, _ := reviewFixture(t)
+			tc.prepare(t, paths)
+			changeRunScript(t, origin)
+			code, out := runCLI(t, paths, true, "", "update")
+			out = strings.Join(strings.Fields(out), " ") // output is word-wrapped
+			if code != 0 || !strings.Contains(out, tc.action+" hook:guard") {
+				t.Fatalf("code=%d out=%s", code, out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in %s", want, out)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(out, not) {
+					t.Fatalf("unexpected %q in %s", not, out)
+				}
+			}
+			if tc.active >= 0 && len(preToolUse(t, paths)) != tc.active {
+				t.Fatalf("active entries=%d want %d", len(preToolUse(t, paths)), tc.active)
+			}
+		})
 	}
 }
