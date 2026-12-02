@@ -105,25 +105,31 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 		ownership.remove(record.Path)
 		changes = append(changes, Change{Action: "removed", Name: filepath.Base(record.Path), Message: "owned target is gone", Home: filepath.Dir(record.Path)})
 	}
+	hookChanges, restoreSettings, err := repairHooks(catalog, &ownership, dryRun)
+	changes = append(changes, hookChanges...)
+	if err != nil {
+		return nil, errors.Join(err, restoreSettings())
+	}
 	if dryRun {
 		return changes, nil
 	}
 	if err := plan.Apply(); err != nil {
-		return nil, err
+		return nil, errors.Join(err, restoreSettings())
 	}
 	for _, record := range adopted {
 		actual, err := linkTarget(record.Path)
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("verify adopted link %s: %w", record.Path, err), plan.Rollback())
+			return nil, errors.Join(fmt.Errorf("verify adopted link %s: %w", record.Path, err), plan.Rollback(), restoreSettings())
 		}
 		if !samePath(actual, record.Target) {
-			return nil, errors.Join(fmt.Errorf("adopted link %s changed before ownership could be saved", record.Path), plan.Rollback())
+			return nil, errors.Join(fmt.Errorf("adopted link %s changed before ownership could be saved", record.Path), plan.Rollback(), restoreSettings())
 		}
 	}
 	if err := plan.Verify(); err != nil {
-		return nil, errors.Join(fmt.Errorf("verify honed links before saving ownership: %w", err), plan.Rollback())
+		return nil, errors.Join(fmt.Errorf("verify honed links before saving ownership: %w", err), plan.Rollback(), restoreSettings())
 	}
-	if _, err := commitOwnershipUpdate(paths, before, ownership, plan.Rollback); err != nil {
+	rollback := func() error { return errors.Join(plan.Rollback(), restoreSettings()) }
+	if _, err := commitOwnershipUpdate(paths, before, ownership, rollback); err != nil {
 		return nil, err
 	}
 	return changes, nil

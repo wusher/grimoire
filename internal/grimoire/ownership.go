@@ -16,9 +16,21 @@ type ownedLink struct {
 	Target string `json:"target"`
 }
 
+// ownedHook records one settings.json hook entry Grimoire created. Hooks are
+// additive to the version 1 format: older files without the key still load.
+type ownedHook struct {
+	Name     string `json:"name"`
+	Settings string `json:"settings"`
+	Event    string `json:"event"`
+	Matcher  string `json:"matcher,omitempty"`
+	Command  string `json:"command"`
+	Timeout  int    `json:"timeout,omitempty"`
+}
+
 type ownershipState struct {
 	Version   int         `json:"version"`
 	Links     []ownedLink `json:"links"`
+	Hooks     []ownedHook `json:"hooks,omitempty"`
 	persisted bool
 }
 
@@ -63,14 +75,20 @@ func writeOwnership(paths Paths, state ownershipState) error {
 
 func (s *ownershipState) sort() {
 	sort.Slice(s.Links, func(i, j int) bool { return s.Links[i].Path < s.Links[j].Path })
+	sort.Slice(s.Hooks, func(i, j int) bool {
+		if s.Hooks[i].Name != s.Hooks[j].Name {
+			return s.Hooks[i].Name < s.Hooks[j].Name
+		}
+		return s.Hooks[i].Settings < s.Hooks[j].Settings
+	})
 }
 
 func (s ownershipState) clone() ownershipState {
-	return ownershipState{Version: s.Version, Links: append([]ownedLink(nil), s.Links...), persisted: s.persisted}
+	return ownershipState{Version: s.Version, Links: append([]ownedLink(nil), s.Links...), Hooks: append([]ownedHook(nil), s.Hooks...), persisted: s.persisted}
 }
 
 func ownershipEqual(left, right ownershipState) bool {
-	if left.Version != right.Version || len(left.Links) != len(right.Links) {
+	if left.Version != right.Version || len(left.Links) != len(right.Links) || len(left.Hooks) != len(right.Hooks) {
 		return false
 	}
 	left = left.clone()
@@ -79,6 +97,11 @@ func ownershipEqual(left, right ownershipState) bool {
 	right.sort()
 	for index := range left.Links {
 		if left.Links[index] != right.Links[index] {
+			return false
+		}
+	}
+	for index := range left.Hooks {
+		if left.Hooks[index] != right.Hooks[index] {
 			return false
 		}
 	}

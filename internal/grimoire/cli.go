@@ -119,7 +119,7 @@ var helpSections = []helpSection{
 		{"toc | list | ls", "Opens the searchable catalog.", "List bound skills and hooks."},
 	}},
 	{"the spells", []helpEntry{
-		{"cast [RESOURCE]", "Links one bound skill or hook. Without a selector, opens the tree.", "Link one bound skill or hook; RESOURCE required."},
+		{"cast [RESOURCE]", "Links one bound skill or hook; a Claude hook with activation metadata asks first (--yes confirms). Without a selector, opens the tree.", "Link one skill or hook; RESOURCE required; --yes confirms."},
 		{"banish [RESOURCE]", "Removes one linked resource. Without a selector, opens the tree.", "Remove one linked skill or hook; RESOURCE required."},
 		{"volley", "Links every skill and hook in the book.", "Link all bound skills and hooks."},
 		{"effigy [RESOURCE]", "Zips one bound skill or hook. Without a selector, opens a picker.", "Write one resource zip file; RESOURCE required."},
@@ -444,6 +444,16 @@ func roman(number int) string {
 }
 
 func (c *CLI) cast(args []string) (int, error) {
+	yes := false
+	rest := make([]string, 0, len(args))
+	for _, arg := range args {
+		if arg == "--yes" {
+			yes = true
+			continue
+		}
+		rest = append(rest, arg)
+	}
+	args = rest
 	catalog, err := LoadCatalog(c.Paths)
 	if err != nil {
 		return 1, err
@@ -460,7 +470,66 @@ func (c *CLI) cast(args []string) (int, error) {
 		c.note("nothing picked")
 		return 0, nil
 	}
-	return c.installResources(chosen, true)
+	var activations []Skill
+	for _, resource := range chosen {
+		if _, ok := HookActivation(c.Paths, resource); ok {
+			activations = append(activations, resource)
+		}
+	}
+	confirmed := false
+	if len(activations) > 0 {
+		if c.Config.Boring && !yes {
+			return 1, fmt.Errorf("activating a hook edits %s; rerun with --yes to confirm in boring mode", c.Paths.ClaudeSettingsPath())
+		}
+		confirmed = yes || c.confirmActivation(activations)
+	}
+	code, err := c.installResources(chosen, true)
+	if err != nil || code != 0 {
+		return code, err
+	}
+	if len(activations) > 0 && !confirmed {
+		c.note("hook linked but not activated; run grimoire cast again and confirm to edit settings.json")
+	}
+	for _, resource := range activations {
+		if !confirmed {
+			break
+		}
+		result := ActivateHook(c.Paths, resource)
+		c.writeResponsive(c.Out, "hook", Grey, "hook:"+resource.Name+" "+string(result.Status)+": "+result.Message, Grey)
+		if result.Status == ActivationFailed {
+			code = 1
+		}
+	}
+	return code, nil
+}
+
+// confirmActivation shows exactly what will run and asks for an explicit yes.
+func (c *CLI) confirmActivation(hooks []Skill) bool {
+	for _, resource := range hooks {
+		want, _ := HookActivation(c.Paths, resource)
+		fmt.Fprintf(c.Err, "hook:%s will run on Claude %s", resource.Name, want.Event)
+		if want.Matcher != "" {
+			fmt.Fprintf(c.Err, " (matcher %s)", want.Matcher)
+		}
+		fmt.Fprintf(c.Err, ":\n  %s\n", want.Command)
+	}
+	fmt.Fprintf(c.Err, "Add %d hook entr%s to %s? Hooks run arbitrary commands. [y/N] ", len(hooks), map[bool]string{true: "y", false: "ies"}[len(hooks) == 1], c.Paths.ClaudeSettingsPath())
+	line := make([]byte, 0, 16)
+	one := make([]byte, 1)
+	for len(line) < 64 {
+		n, err := c.In.Read(one)
+		if n == 1 {
+			if one[0] == '\n' {
+				break
+			}
+			line = append(line, one[0])
+		}
+		if err != nil {
+			break
+		}
+	}
+	answer := strings.ToLower(strings.TrimSpace(string(line)))
+	return answer == "y" || answer == "yes"
 }
 
 func (c *CLI) installResources(chosen []Skill, showArt bool) (int, error) {
@@ -514,6 +583,12 @@ func (c *CLI) banish(args []string) (int, error) {
 		results = append(results, result)
 		blocked = blocked || result.Status == InstallBlocked
 		c.writeInstallResult(result)
+		if skill.Kind == HookKind && result.Status != InstallBlocked {
+			if activation := DeactivateHook(c.Paths, skill); activation.Status != ActivationAbsent || activation.Message != "no settings entry owned by Grimoire" {
+				c.writeResponsive(c.Out, "hook", Grey, "hook:"+skill.Name+" "+string(activation.Status)+": "+activation.Message, Grey)
+				blocked = blocked || activation.Status == ActivationFailed
+			}
+		}
 	}
 	if !blocked && !c.Config.Boring {
 		theme := c.theme(c.Out)

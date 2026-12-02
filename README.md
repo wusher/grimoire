@@ -62,6 +62,16 @@ familiars: [claude]
   with the reason. Fix the file and bind again.
 - `grimoire toc` and the bind picker show each hook's event and command, or
   "storage only", or the invalid reason.
+- **Claude activation.** With the `claude` familiar, `grimoire cast hook:NAME`
+  shows the resolved command and asks for explicit confirmation before adding
+  one `hooks.<Event>[]` group (`matcher`, `hooks[]` with `type: command`,
+  `command`, `timeout`) to `settings.json` in the Claude home. In boring mode
+  pass `--yes`; without it the cast changes nothing. `bind` and `volley` never
+  edit `settings.json`. The first write saves `settings.json.grimoire-backup`;
+  writes are atomic. Ownership is recorded in `ownership.json`.
+  `grimoire banish` removes only a group that is still exactly what Grimoire
+  wrote; an edited entry is kept, reported and released. `grimoire hone`
+  repoints an owned entry when the hook folder moved. Grimoire never runs hooks.
 
 Binding the first hook is a one-way state-format upgrade: `bindings.json` moves
 to the version 2 envelope and remains version 2 even if every hook is later
