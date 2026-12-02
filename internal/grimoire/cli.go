@@ -301,7 +301,12 @@ func (c *CLI) printTOC(catalog Catalog) {
 		}
 		for _, skill := range catalog.Skills {
 			status := "not installed"
-			if skill.Installed() {
+			switch {
+			case skill.HookActive():
+				status = "active"
+			case skill.Kind == HookKind && skill.Installed():
+				status = "linked"
+			case skill.Installed():
 				status = "installed"
 			}
 			link := ""
@@ -311,7 +316,11 @@ func (c *CLI) printTOC(catalog Catalog) {
 				}
 			}
 			// Columns stay on one line so scripts can split them on tabs.
-			fmt.Fprintln(c.Out, resourceDisplayName(skill)+"\t"+status+"\tsource="+skill.Dir+"\tlink="+link)
+			line := resourceDisplayName(skill) + "\t" + status + "\tsource=" + skill.Dir + "\tlink=" + link
+			if skill.Kind == HookKind {
+				line += "\t" + strings.Join(hookFields(skill), "\t")
+			}
+			fmt.Fprintln(c.Out, line)
 		}
 		return
 	}
@@ -330,7 +339,7 @@ func (c *CLI) printTOC(catalog Catalog) {
 	}
 	folio := "an empty book"
 	if len(catalog.Skills) > 0 {
-		folio = tocFolio(installed, len(catalog.Skills), c.Paths.Familiar)
+		folio = tocFolioFor(catalog.Skills, installed, c.Paths.Familiar)
 	} else if c.Paths.Familiar != "" {
 		folio += "  ·  familiar: " + c.Paths.Familiar
 	}
@@ -341,6 +350,40 @@ func (c *CLI) printTOC(catalog Catalog) {
 
 func tocFolio(installed, total int, familiar string) string {
 	return fmt.Sprintf("%d of %d installed  ·  ❦  ·  familiar: %s", installed, total, familiar)
+}
+
+// tocFolioFor reports skills as installed and hooks as active or linked, so a
+// linked-only hook is never counted as installed.
+func tocFolioFor(skills []Skill, installedSkills int, familiar string) string {
+	hooks, active, linked := hookCounts(skills)
+	if hooks == 0 {
+		return tocFolio(installedSkills, len(skills), familiar)
+	}
+	return fmt.Sprintf("%d of %d skills installed  ·  hooks: %d active, %d linked of %d  ·  ❦  ·  familiar: %s", installedSkills, len(skills)-hooks, active, linked, hooks, familiar)
+}
+
+func hookCounts(skills []Skill) (hooks, active, linked int) {
+	for _, skill := range skills {
+		if skill.Kind != HookKind {
+			continue
+		}
+		hooks++
+		if skill.HookActive() {
+			active++
+		} else if skill.HookLinked() {
+			linked++
+		}
+	}
+	return hooks, active, linked
+}
+
+// hookFields lists a hook's event, matcher and command as key=value fields.
+func hookFields(skill Skill) []string {
+	spec := skill.Hook
+	if spec == nil || !spec.Declared || spec.Problem != "" {
+		return []string{"event=", "matcher=", "command="}
+	}
+	return []string{"event=" + spec.Event, "matcher=" + spec.Matcher, "command=" + spec.Command}
 }
 
 func tocSkillBody(page Page, theme Theme, skills []Skill, multipleRepositories bool) ([]string, int) {
@@ -354,24 +397,51 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 	body := []string{}
 	starts := map[string]int{}
 	installed := 0
-	groups := orderedGroupsFor(skills, multipleRepositories)
+	var plain, hooks []Skill
+	for _, skill := range skills {
+		if skill.Kind == HookKind {
+			hooks = append(hooks, skill)
+		} else {
+			plain = append(plain, skill)
+		}
+	}
+	groups := orderedGroupsFor(plain, multipleRepositories)
+	if len(hooks) > 0 {
+		groups = append(groups, skillGroup{name: hooksChapter, skills: hooks})
+	}
 	for index, group := range groups {
 		label := group.name
 		if label == "" {
 			label = "loose leaves"
 		}
-		groupInstalled := 0
-		for _, skill := range group.skills {
-			if skill.Installed() {
-				groupInstalled++
+		hookChapter := len(hooks) > 0 && index == len(groups)-1
+		note := ""
+		if hookChapter {
+			_, active, linked := hookCounts(group.skills)
+			note = fmt.Sprintf("%d active · %d linked of %d", active, linked, len(group.skills))
+		} else {
+			groupInstalled := 0
+			for _, skill := range group.skills {
+				if skill.Installed() {
+					groupInstalled++
+				}
 			}
+			note = fmt.Sprintf("%d of %d installed", groupInstalled, len(group.skills))
 		}
-		body = append(body, page.Chapter(index+1, label, fmt.Sprintf("%d of %d installed", groupInstalled, len(group.skills)))...)
+		body = append(body, page.Chapter(index+1, label, note)...)
 		for _, skill := range group.skills {
 			isInstalled := skill.Installed()
 			status := theme.Tag("skull", Red) + theme.Paint(fmt.Sprintf("%-9s", "not cast"), Blood)
-			if isInstalled {
+			switch {
+			case skill.HookActive():
+				isInstalled = true
+				status = theme.Tag("candle", Amber) + theme.Paint(fmt.Sprintf("%-9s", "active"), Green)
+			case skill.Kind == HookKind && isInstalled:
+				status = theme.Tag("candle", Amber) + theme.Paint(fmt.Sprintf("%-9s", "linked"), Amber)
+			case isInstalled:
 				status = theme.Tag("candle", Amber) + theme.Paint(fmt.Sprintf("%-9s", "installed"), Green)
+			}
+			if skill.Kind != HookKind && isInstalled {
 				installed++
 			}
 			name := skill.Name
@@ -387,7 +457,9 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 				body = append(body, page.Blurb(skill.Description)...)
 			}
 			if skill.Kind == HookKind {
-				body = append(body, page.Blurb(skill.HookSummary())...)
+				for _, line := range tocHookLines(skill) {
+					body = append(body, page.PathLine(line.label, line.path))
+				}
 			}
 		}
 		if index < len(groups)-1 {
@@ -396,6 +468,8 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 	}
 	return body, installed, starts
 }
+
+const hooksChapter = "hooks"
 
 type skillGroup struct {
 	name   string
@@ -1081,10 +1155,22 @@ func (c *CLI) showIndex(repositories []BoundRepository) {
 			c.writeResponsive(c.Out, "", Grey, shortPath(repository.Path, c.Paths.Home)+"\t"+status, Grey)
 		}
 		for _, familiar := range familiars {
-			message := fmt.Sprintf("familiar=%s\tskills=%s\thooks=%s\tinstalled=%d\tbound=%d\tblocked=%d", familiar.Name, shortPath(familiar.Home, c.Paths.Home), shortPath(familiar.HookHome, c.Paths.Home), len(familiar.Skills), familiar.Bound, familiar.Blocked)
+			skillLinks, hookLinks := familiar.linkCounts()
+			message := fmt.Sprintf("familiar=%s\tskills=%s\thooks=%s\tinstalled=%d\tbound=%d\tblocked=%d\thooks_active=%d\thooks_linked=%d", familiar.Name, shortPath(familiar.Home, c.Paths.Home), shortPath(familiar.HookHome, c.Paths.Home), skillLinks, familiar.Bound, familiar.Blocked, len(familiar.Active), hookLinks)
 			c.writeResponsive(c.Out, "", Grey, message, Grey)
+			for _, hook := range familiar.Active {
+				line := "hook=" + hook.Name + "\tstate=active\tevent=" + hook.Event + "\tmatcher=" + hook.Matcher + "\tcommand=" + hook.Command + "\tsettings=" + shortPath(hook.Settings, c.Paths.Home)
+				if hook.Link != "" {
+					line += "\tlink=" + shortPath(hook.Link, c.Paths.Home) + "\ttarget=" + shortPath(hook.Target, c.Paths.Home)
+				}
+				c.writeResponsive(c.Out, "", Grey, line, Grey)
+			}
 			for _, skill := range familiar.Skills {
-				c.writeResponsive(c.Out, "", Grey, skill.Kind.Name()+"="+skill.Name+"\tlink="+shortPath(skill.Link, c.Paths.Home)+"\ttarget="+shortPath(skill.Target, c.Paths.Home), Grey)
+				line := skill.Kind.Name() + "=" + skill.Name + "\tlink=" + shortPath(skill.Link, c.Paths.Home) + "\ttarget=" + shortPath(skill.Target, c.Paths.Home)
+				if skill.Kind == HookKind {
+					line += "\tstate=linked"
+				}
+				c.writeResponsive(c.Out, "", Grey, line, Grey)
 			}
 		}
 		return
@@ -1119,22 +1205,67 @@ func (c *CLI) showIndex(repositories []BoundRepository) {
 		entry := theme.Paint(familiar.Label, Amber)
 		home := theme.Paint("skills "+shortPath(familiar.Home, c.Paths.Home)+"  ·  hooks "+shortPath(familiar.HookHome, c.Paths.Home), Violet)
 		body = append(body, page.Fill(entry, home, "· "))
-		kindWord := "resource"
-		if familiar.HookBound == 0 {
-			kindWord = "skill"
-		} else if familiar.SkillBound == 0 {
-			kindWord = "hook"
+		skillLinks, hookLinks := familiar.linkCounts()
+		status := fmt.Sprintf("%d of %d bound skill%s installed", skillLinks, familiar.SkillBound, plural(familiar.SkillBound))
+		if familiar.SkillBound == 0 {
+			status = ""
 		}
-		status := fmt.Sprintf("%d of %d bound %s%s installed", len(familiar.Skills), familiar.Bound, kindWord, plural(familiar.Bound))
+		if familiar.HookBound > 0 {
+			hooks := fmt.Sprintf("hooks: %d active, %d linked of %d bound", len(familiar.Active), hookLinks, familiar.HookBound)
+			if status != "" {
+				status += "  ·  "
+			}
+			status += hooks
+		}
 		if familiar.Blocked > 0 {
 			status += fmt.Sprintf("  ·  %d blocked", familiar.Blocked)
 		}
+		if status == "" {
+			status = "nothing bound"
+		}
 		body = append(body, "    "+theme.Paint(status, Dim))
+		var skills, linked []indexedFamiliarSkill
 		for _, skill := range familiar.Skills {
-			link := shortPath(skill.Link, c.Paths.Home) + " -> " + shortPath(skill.Target, c.Paths.Home)
-			body = append(body, "    "+theme.Paint(resourceDisplayName(Skill{Kind: skill.Kind, Name: skill.Name}), Green))
-			for _, line := range wrapWords(link, max(1, page.Inner-8)) {
+			if skill.Kind == HookKind {
+				linked = append(linked, skill)
+			} else {
+				skills = append(skills, skill)
+			}
+		}
+		appendLink := func(name string, color Color, link, target string) {
+			body = append(body, "    "+theme.Paint(name, color))
+			for _, line := range wrapWords(shortPath(link, c.Paths.Home)+" -> "+shortPath(target, c.Paths.Home), max(1, page.Inner-8)) {
 				body = append(body, "        "+theme.Paint(line, Dim))
+			}
+		}
+		for _, skill := range skills {
+			appendLink(resourceDisplayName(Skill{Kind: skill.Kind, Name: skill.Name}), Green, skill.Link, skill.Target)
+		}
+		if len(familiar.Active) > 0 {
+			body = append(body, "    "+theme.Paint("active hooks · registered in "+shortPath(familiar.Active[0].Settings, c.Paths.Home), Amber))
+			for _, hook := range familiar.Active {
+				body = append(body, "      "+theme.Paint("hook:"+hook.Name, Green))
+				event := hook.Event
+				if hook.Matcher != "" {
+					event += " · matcher " + hook.Matcher
+				}
+				for _, line := range wrapWords("event "+event, max(1, page.Inner-10)) {
+					body = append(body, "        "+theme.Paint(line, Dim))
+				}
+				for _, line := range wrapWords("command "+hook.Command, max(1, page.Inner-10)) {
+					body = append(body, "        "+theme.Paint(line, Dim))
+				}
+				if hook.Link != "" {
+					for _, line := range wrapWords("link "+shortPath(hook.Link, c.Paths.Home)+" -> "+shortPath(hook.Target, c.Paths.Home), max(1, page.Inner-10)) {
+						body = append(body, "        "+theme.Paint(line, Dim))
+					}
+				}
+			}
+		}
+		if len(linked) > 0 {
+			body = append(body, "    "+theme.Paint("linked hooks · storage only, not registered", Amber))
+			for _, hook := range linked {
+				appendLink("  hook:"+hook.Name, Violet, hook.Link, hook.Target)
 			}
 		}
 	}
@@ -1152,7 +1283,17 @@ type indexedFamiliar struct {
 	SkillBound int
 	HookBound  int
 	Blocked    int
-	Skills     []indexedFamiliarSkill
+	// Skills holds verified links. Hooks that are also registered appear in
+	// Active instead of here, so a hook is listed once.
+	Skills []indexedFamiliarSkill
+	// Active lists hooks registered in the familiar's agent config.
+	Active []indexedActiveHook
+}
+
+// indexedActiveHook is a hook the Claude settings.json registers. Link and
+// Target are set only when the hook is also linked.
+type indexedActiveHook struct {
+	Name, Event, Matcher, Command, Settings, Link, Target string
 }
 
 type indexedFamiliarSkill struct {
@@ -1160,6 +1301,18 @@ type indexedFamiliarSkill struct {
 	Kind   ResourceKind
 	Link   string
 	Target string
+}
+
+// linkCounts returns verified skill links and linked-only hook links.
+func (f indexedFamiliar) linkCounts() (skills, hooks int) {
+	for _, link := range f.Skills {
+		if link.Kind == HookKind {
+			hooks++
+		} else {
+			skills++
+		}
+	}
+	return skills, hooks
 }
 
 type linkState int
@@ -1206,7 +1359,24 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 					home = entry.HookHome
 				}
 				link := filepath.Join(home, filepath.Base(rel))
-				switch verifyInstalledLink(link, target) {
+				state := verifyInstalledLink(link, target)
+				if kind == HookKind && entry.Name == "claude" {
+					hook := ReadHook(target, repository.Path, nil)
+					claude := paths
+					claude.Familiar = "claude"
+					if want, ok := HookActivation(claude, hook); ok && HookRegistered(paths, hook) {
+						active := indexedActiveHook{Name: hook.Name, Event: want.Event, Matcher: want.Matcher, Command: hook.Hook.Command, Settings: want.Settings}
+						switch state {
+						case linkVerified:
+							active.Link, active.Target = link, target
+						case linkBlocked:
+							entry.Blocked++
+						}
+						entry.Active = append(entry.Active, active)
+						continue
+					}
+				}
+				switch state {
 				case linkAbsent:
 					continue
 				case linkBlocked:
@@ -1222,6 +1392,7 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 			}
 			return entry.Skills[i].Name < entry.Skills[j].Name
 		})
+		sort.Slice(entry.Active, func(i, j int) bool { return entry.Active[i].Name < entry.Active[j].Name })
 		indexed = append(indexed, entry)
 	}
 	return indexed

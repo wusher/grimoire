@@ -304,6 +304,9 @@ func (p Page) EntryMarked(name, mark string, installed, selected bool) string {
 func (p Page) PathLine(label, path string) string {
 	const indent = 10
 	prefix := fmt.Sprintf("%-7s", label)
+	if len(prefix) == len(label) {
+		prefix += " "
+	}
 	room := max(1, p.Inner-indent-len(prefix))
 	return strings.Repeat(" ", indent) + p.theme.Paint(prefix+trimPathLeft(path, room), Dim)
 }
@@ -355,6 +358,26 @@ func tocPaths(skill Skill) []tocPathLine {
 		for _, link := range skill.LinkPaths() {
 			lines = append(lines, tocPathLine{"link", tildePath(link)})
 		}
+	}
+	return lines
+}
+
+// tocHookLines shows a hook's event, matcher and command, or why it has none.
+func tocHookLines(skill Skill) []tocPathLine {
+	spec := skill.Hook
+	switch {
+	case spec == nil || !spec.Declared:
+		return []tocPathLine{{"state", "storage only (no event or command)"}}
+	case spec.Problem != "":
+		return []tocPathLine{{"state", "invalid HOOK.md: " + spec.Problem}}
+	}
+	event := spec.Event
+	if spec.Matcher != "" {
+		event += " · matcher " + spec.Matcher
+	}
+	lines := []tocPathLine{{"event", event}, {"command", spec.Command}}
+	if skill.HookActive() {
+		lines = append(lines, tocPathLine{"state", "active in Claude settings.json"})
 	}
 	return lines
 }

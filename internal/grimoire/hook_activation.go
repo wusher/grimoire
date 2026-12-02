@@ -64,6 +64,31 @@ func HookActivation(paths Paths, skill Skill) (ownedHook, bool) {
 	return ownedHook{Name: skill.Name, Settings: filepath.Clean(paths.ClaudeSettingsPath()), Event: skill.Hook.Event, Matcher: skill.Hook.Matcher, Command: command, Timeout: skill.Hook.Timeout, Dir: skill.Dir, Hash: HashHookFolder(skill.Dir)}, true
 }
 
+// HookRegistered reports whether Claude's settings.json currently registers
+// the hook's command under its event. It only reads settings.json and never
+// runs the command. Links are not consulted: a linked hook is storage only.
+func HookRegistered(paths Paths, skill Skill) bool {
+	claude := paths
+	claude.Familiar = "claude"
+	want, ok := HookActivation(claude, skill)
+	if !ok {
+		return false
+	}
+	doc, err := loadSettings(want.Settings)
+	if err != nil {
+		return false
+	}
+	_, match, err := doc.find(want, want.Command)
+	return err == nil && match != groupNone
+}
+
+// HookActive reports the registration state read when the catalog loaded.
+func (s Skill) HookActive() bool { return s.Kind == HookKind && s.hookActive }
+
+// HookLinked reports a hook link in the familiar's hooks folder that is not
+// also registered. Linked-only hooks are storage, never "installed".
+func (s Skill) HookLinked() bool { return s.Kind == HookKind && !s.hookActive && s.Installed() }
+
 type settingsDoc struct {
 	path    string
 	raw     []byte
