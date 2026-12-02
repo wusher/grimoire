@@ -18,7 +18,10 @@ type Skill struct {
 	DeclaredName string
 	Description  string
 	// Hook holds parsed HOOK.md activation frontmatter; nil for skills.
-	Hook            *HookSpec
+	Hook *HookSpec
+	// hookActive is true when the Claude settings.json registers this hook's
+	// command. It is read at catalog load; it is never inferred from links.
+	hookActive      bool
 	repositoryLabel string
 	homes           []string
 }

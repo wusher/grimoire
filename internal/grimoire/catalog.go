@@ -19,6 +19,17 @@ type Catalog struct {
 }
 
 func LoadCatalog(paths Paths) (Catalog, error) {
+	catalog, err := loadCatalog(paths)
+	if err != nil {
+		return catalog, err
+	}
+	for index := range catalog.Skills {
+		catalog.Skills[index].hookActive = HookRegistered(paths, catalog.Skills[index])
+	}
+	return catalog, nil
+}
+
+func loadCatalog(paths Paths) (Catalog, error) {
 	if paths.Repo != "" {
 		roots, err := paths.SkillsRoots()
 		if err != nil {

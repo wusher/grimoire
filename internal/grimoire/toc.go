@@ -227,7 +227,7 @@ func (b CatalogBrowser) frameAt(skills []Skill, query string, scroll, cursor, co
 	body := []string{searchLine, ""}
 	body = append(body, visible...)
 	body = append(body, page.Centered(page.Quiet(theme.Trim(controls, page.Inner))))
-	folio := tocFolio(installedSkillCount(skills), len(skills), b.Familiar)
+	folio := tocFolioFor(skills, installedSkillCount(skills), b.Familiar)
 	return fitViewport(page.Bind(body, "grimoire", "table of contents", folio), size), maxScroll, scroll
 }
 
@@ -239,7 +239,9 @@ func filterCatalogSkills(query string, skills []Skill) []Skill {
 	found := make([]Skill, 0, len(skills))
 	for _, skill := range skills {
 		group := skillGroupKey(skill, multipleRepositories)
-		if group == "" {
+		if skill.Kind == HookKind {
+			group = hooksChapter
+		} else if group == "" {
 			group = "loose leaves"
 		}
 		searchable := skill
@@ -247,6 +249,11 @@ func filterCatalogSkills(query string, skills []Skill) []Skill {
 		extra := []string{skill.Dir}
 		for _, line := range tocPaths(skill) {
 			extra = append(extra, line.path)
+		}
+		if skill.Kind == HookKind {
+			for _, line := range tocHookLines(skill) {
+				extra = append(extra, line.path)
+			}
 		}
 		if _, ok := skillMatchScoreWith(query, searchable, extra...); ok {
 			found = append(found, skill)
@@ -258,7 +265,7 @@ func filterCatalogSkills(query string, skills []Skill) []Skill {
 func installedSkillCount(skills []Skill) int {
 	installed := 0
 	for _, skill := range skills {
-		if skill.Installed() {
+		if skill.Kind != HookKind && skill.Installed() {
 			installed++
 		}
 	}
