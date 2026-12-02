@@ -2339,3 +2339,38 @@ func TestPageStaysCenteredOnResize(t *testing.T) {
 		}
 	}
 }
+
+func TestRichOutputStaysInsideCenteredPage(t *testing.T) {
+	t.Setenv("COLUMNS", "200")
+	paths := testPaths(t)
+	initGit(t, paths.Repo)
+	makeSkill(t, paths, "", "alpha", "First")
+	long := filepath.Join(paths.Repo, strings.Repeat("deeply-nested-directory-", 6))
+	t.Chdir(paths.Repo)
+
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths}
+	check := func(name string) {
+		t.Helper()
+		for index, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			lead := len(line) - len(strings.TrimLeft(line, " "))
+			if lead < 60 || lead+visibleWidth(strings.TrimLeft(line, " ")) > 140 {
+				t.Errorf("%s line %d outside page: %q", name, index, line)
+			}
+		}
+	}
+	for _, args := range [][]string{{"cast", "alpha"}, {"banish", "alpha"}, {"volley"}} {
+		out.Reset()
+		cli.Run(context.Background(), args)
+		check(strings.Join(args, " "))
+	}
+	out.Reset()
+	cli.showRefresh([]RefreshResult{
+		{Repo: long, Status: RefreshFailed, Message: "failed"},
+		{Repo: paths.Repo, Status: Pulled, Message: "pulled", Changes: []RefreshChange{{Action: "renamed", Name: "x", Message: strings.Repeat("m", 120)}}},
+	})
+	check("index --refresh")
+}

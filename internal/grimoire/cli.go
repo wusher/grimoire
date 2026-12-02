@@ -446,7 +446,9 @@ func (c *CLI) installResources(chosen []Skill, showArt bool) (int, error) {
 		page := NewPage(theme)
 		if art := drawSigil(wandSigil, page, theme, Violet); len(art) > 0 {
 			fmt.Fprintln(c.Out)
-			writeLines(c.Out, art)
+			for _, line := range art {
+				fmt.Fprintln(c.Out, page.Indent(line))
+			}
 		}
 	}
 	if !c.Config.Boring {
@@ -487,7 +489,9 @@ func (c *CLI) banish(args []string) (int, error) {
 		page := NewPage(theme)
 		if art := drawSigil(bladeSigil, page, theme, Violet); len(art) > 0 {
 			fmt.Fprintln(c.Out)
-			writeLines(c.Out, art)
+			for _, line := range art {
+				fmt.Fprintln(c.Out, page.Indent(line))
+			}
 		}
 	}
 	if !c.Config.Boring {
@@ -1376,7 +1380,15 @@ func (c *CLI) writeResponsive(output io.Writer, icon string, iconColor Color, me
 	if visibleWidth(prefix) >= theme.columns {
 		prefix = ""
 	}
-	room := max(1, theme.columns-visibleWidth(prefix))
+	width, margin := theme.columns, 0
+	if !c.Config.Boring {
+		page := NewPage(theme)
+		width, margin = page.Width, page.Margin
+	}
+	if visibleWidth(prefix) >= width {
+		prefix = ""
+	}
+	room := max(1, width-visibleWidth(prefix))
 	lines := []string{message}
 	if visibleWidth(message) > room {
 		lines = wrapWords(message, room)
@@ -1384,13 +1396,14 @@ func (c *CLI) writeResponsive(output io.Writer, icon string, iconColor Color, me
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
+	gutter := strings.Repeat(" ", margin)
 	indent := strings.Repeat(" ", visibleWidth(prefix))
 	for index, line := range lines {
 		lead := indent
 		if index == 0 {
 			lead = prefix
 		}
-		fmt.Fprintln(output, lead+theme.Paint(line, color))
+		fmt.Fprintln(output, gutter+lead+theme.Paint(line, color))
 	}
 }
 
