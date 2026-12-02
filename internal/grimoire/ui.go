@@ -312,10 +312,14 @@ func trimPathLeft(path string, room int) string {
 	if runewidth.StringWidth(path) <= room {
 		return path
 	}
-	if room <= 3 {
-		return runewidth.TruncateLeft(path, room, "")
+	keep := room
+	if room > 3 {
+		keep = room - 3
 	}
-	tail := []rune(runewidth.TruncateLeft(path, room-3, ""))
+	tail := []rune(runewidth.TruncateLeft(path, runewidth.StringWidth(path)-keep, ""))
+	if room <= 3 {
+		return string(tail)
+	}
 	for index, mark := range tail {
 		if mark == '/' && index > 0 && index < len(tail)-1 {
 			return "..." + string(tail[index:])

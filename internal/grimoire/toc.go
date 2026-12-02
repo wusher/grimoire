@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
 
@@ -135,12 +136,37 @@ func (b CatalogBrowser) detailFrame(skill Skill, columns, height int) []string {
 	theme.columns = columns
 	page := newPageWidth(theme, columns)
 	body := []string{""}
-	for _, fields := range whereResourceLines(b.Paths, skill) {
-		line := strings.Join(fields, "  ")
-		body = append(body, " "+theme.Trim(line, page.Inner-2))
+	for _, line := range detailLines(b.Paths, skill, page.Inner-4) {
+		body = append(body, "  "+line)
 	}
 	body = append(body, "", page.Centered(page.Quiet(theme.Trim("enter or esc returns to the list", page.Inner))))
 	return fitViewport(page.Bind(body, "grimoire", "where "+skill.Name, ""), size)
+}
+
+// detailLines puts each `where` field on its own line and wraps long values
+// instead of cutting them, so the detail keeps the full content of `where`.
+func detailLines(paths Paths, skill Skill, room int) []string {
+	room = max(8, room)
+	lines := []string{}
+	for _, fields := range whereResourceLines(paths, skill) {
+		for index, field := range fields {
+			indent := "    "
+			if index == 0 {
+				indent = ""
+			}
+			runes := []rune(field)
+			for len(runes) > 0 {
+				take := min(len(runes), max(1, room-len(indent)))
+				for take < len(runes) && runewidth.StringWidth(string(runes[:take])) > room-len(indent) && take > 1 {
+					take--
+				}
+				lines = append(lines, indent+string(runes[:take]))
+				runes = runes[take:]
+				indent = "      "
+			}
+		}
+	}
+	return lines
 }
 
 func (b CatalogBrowser) frameAt(skills []Skill, query string, scroll, cursor, columns, height int) ([]string, int, int) {

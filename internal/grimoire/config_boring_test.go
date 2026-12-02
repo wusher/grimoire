@@ -109,7 +109,7 @@ func TestBoringModeUsesPlainOutputAndRequiresExplicitNames(t *testing.T) {
 	if code, body := run("help"); code != 0 || !strings.Contains(body, "config boring [true|false]") {
 		t.Fatalf("boring help = %d: %s", code, body)
 	}
-	if code, body := run("toc"); code != 0 || body != "alpha\tnot installed\n" {
+	if code, body := run("toc"); code != 0 || body != "alpha\tnot installed\tsource="+filepath.Join(paths.Repo, "skills", "alpha")+"\tlink=\n" {
 		t.Fatalf("boring toc = %d: %q", code, body)
 	}
 	if code, body := run("familiar"); code != 1 || !strings.Contains(body, "pass one familiar name") {

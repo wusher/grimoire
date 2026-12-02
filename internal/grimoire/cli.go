@@ -309,7 +309,8 @@ func (c *CLI) printTOC(catalog Catalog) {
 					link = links[0]
 				}
 			}
-			c.writeResponsive(c.Out, "", Grey, resourceDisplayName(skill)+"\t"+status+"\tsource="+skill.Dir+"\tlink="+link, Grey)
+			// Columns stay on one line so scripts can split them on tabs.
+			fmt.Fprintln(c.Out, resourceDisplayName(skill)+"\t"+status+"\tsource="+skill.Dir+"\tlink="+link)
 		}
 		return
 	}

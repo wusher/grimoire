@@ -114,7 +114,7 @@ func TestPickerInteractiveKeyboardPaths(t *testing.T) {
 
 func TestCatalogAndFamiliarInteractiveKeyboardPaths(t *testing.T) {
 	skills := []Skill{{Name: "alpha", Dir: "/skills/alpha"}, {Name: "beta", Dir: "/skills/beta"}}
-	withTerminalInput(t, "\r", func(terminal *os.File) {
+	withTerminalInput(t, "\r\r\x1b", func(terminal *os.File) {
 		if err := (CatalogBrowser{In: terminal, Out: terminal, Familiar: "claude"}).Browse(skills); err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +276,7 @@ func TestCLIInteractiveSkillSelectionAndCatalog(t *testing.T) {
 
 func TestCatalogBrowserNavigationAndRichBindingAnimation(t *testing.T) {
 	skills := []Skill{{Name: "alpha", Dir: "/skills/alpha"}, {Name: "beta", Dir: "/skills/beta"}}
-	withTerminalInput(t, "\x1b[B\x1b[Aa\x7f\r", func(terminal *os.File) {
+	withTerminalInput(t, "\x1b[B\x1b[Aa\x7f\r\r\x1b", func(terminal *os.File) {
 		browser := CatalogBrowser{In: terminal, Out: terminal, Theme: Theme{columns: 100}, Familiar: "global"}
 		if err := browser.Browse(skills); err != nil {
 			t.Fatal(err)
