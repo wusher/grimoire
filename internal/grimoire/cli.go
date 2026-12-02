@@ -379,7 +379,9 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 			}
 			starts[skill.identity()] = len(body)
 			body = append(body, page.EntryMarked(name, status, isInstalled, selected != "" && skill.identity() == selected))
-			body = append(body, page.PathLine(tocPath(skill)))
+			for _, line := range tocPaths(skill) {
+				body = append(body, page.PathLine(line.label, line.path))
+			}
 			if skill.Description != "" {
 				body = append(body, page.Blurb(skill.Description)...)
 			}

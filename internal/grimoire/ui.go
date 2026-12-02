@@ -301,9 +301,11 @@ func (p Page) EntryMarked(name, mark string, installed, selected bool) string {
 }
 
 // PathLine draws a dim, left-trimmed path under an entry name.
-func (p Page) PathLine(path string) string {
+func (p Page) PathLine(label, path string) string {
 	const indent = 10
-	return strings.Repeat(" ", indent) + p.theme.Paint(trimPathLeft(path, max(1, p.Inner-indent)), Dim)
+	prefix := fmt.Sprintf("%-7s", label)
+	room := max(1, p.Inner-indent-len(prefix))
+	return strings.Repeat(" ", indent) + p.theme.Paint(prefix+trimPathLeft(path, room), Dim)
 }
 
 // trimPathLeft keeps the tail of a path, which is the part that tells
@@ -343,15 +345,18 @@ func tildePath(path string) string {
 	return path
 }
 
-// tocPath is the location a toc entry shows: the first link when installed,
-// otherwise the source directory.
-func tocPath(skill Skill) string {
+// tocPathLine is one labelled location shown under a toc entry.
+type tocPathLine struct{ label, path string }
+
+// tocPaths lists the source directory and, when installed, every link path.
+func tocPaths(skill Skill) []tocPathLine {
+	lines := []tocPathLine{{"source", tildePath(skill.Dir)}}
 	if skill.Installed() {
-		if links := skill.LinkPaths(); len(links) > 0 {
-			return tildePath(links[0])
+		for _, link := range skill.LinkPaths() {
+			lines = append(lines, tocPathLine{"link", tildePath(link)})
 		}
 	}
-	return tildePath(skill.Dir)
+	return lines
 }
 
 func (p Page) Blurb(text string) []string {

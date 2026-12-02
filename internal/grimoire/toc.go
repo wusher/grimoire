@@ -244,7 +244,11 @@ func filterCatalogSkills(query string, skills []Skill) []Skill {
 		}
 		searchable := skill
 		searchable.Group = group
-		if _, ok := skillMatchScoreWith(query, searchable, tocPath(skill), skill.Dir); ok {
+		extra := []string{skill.Dir}
+		for _, line := range tocPaths(skill) {
+			extra = append(extra, line.path)
+		}
+		if _, ok := skillMatchScoreWith(query, searchable, extra...); ok {
 			found = append(found, skill)
 		}
 	}

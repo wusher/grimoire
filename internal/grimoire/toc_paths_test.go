@@ -60,16 +60,17 @@ func tocPathFixture(t *testing.T) (Skill, Skill, string) {
 
 func TestTocEntriesShowSourceOrLinkPath(t *testing.T) {
 	installed, missing, _ := tocPathFixture(t)
-	if got := tocPath(missing); got != "~/code/organization/repository/skills/bar" {
-		t.Fatalf("source path = %q", got)
+	if got := tocPaths(missing); len(got) != 1 || got[0] != (tocPathLine{"source", "~/code/organization/repository/skills/bar"}) {
+		t.Fatalf("not-installed paths = %v", got)
 	}
-	if got := tocPath(installed); got != "~/.claude/skills/foo" {
-		t.Fatalf("link path = %q", got)
+	got := tocPaths(installed)
+	if len(got) != 2 || got[0] != (tocPathLine{"source", "~/code/organization/repository/skills/foo"}) || got[1] != (tocPathLine{"link", "~/.claude/skills/foo"}) {
+		t.Fatalf("installed must show source AND link: %v", got)
 	}
 	theme := Theme{columns: 80}
 	body, _ := tocSkillBody(newPageWidth(theme, 80), theme, []Skill{installed, missing}, false)
 	text := strings.Join(body, "\n")
-	for _, want := range []string{"~/.claude/skills/foo", "~/code/organization/repository/skills/bar"} {
+	for _, want := range []string{"link   ~/.claude/skills/foo", "source ~/code/organization/repository/skills/foo", "source ~/code/organization/repository/skills/bar"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("toc lacks %q:\n%s", want, text)
 		}
@@ -91,6 +92,13 @@ func TestTocSearchMatchesPath(t *testing.T) {
 	missing.Description = "unrelated"
 	if got := filterCatalogSkills("organization", []Skill{missing}); len(got) != 1 {
 		t.Fatalf("path search found %d", len(got))
+	}
+	installed, _, _ := tocPathFixture(t)
+	installed.Description = "unrelated"
+	for _, query := range []string{"organization", ".claude"} {
+		if got := filterCatalogSkills(query, []Skill{installed}); len(got) != 1 {
+			t.Fatalf("installed search %q found %d (source and link must match)", query, len(got))
+		}
 	}
 	if got := filterCatalogSkills("zzzz", []Skill{missing}); len(got) != 0 {
 		t.Fatalf("unrelated search found %d", len(got))
