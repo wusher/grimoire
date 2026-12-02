@@ -87,6 +87,8 @@ func (c *CLI) Run(_ context.Context, args []string) int {
 		code, err = c.unbind(args)
 	case "index":
 		code, err = c.index(args)
+	case "where":
+		code, err = c.where(args)
 	case "effigy":
 		code, err = c.effigy(args)
 	default:
@@ -126,6 +128,9 @@ var helpSections = []helpSection{
 		{"  --replace-legacy-root", "Approves replacement of an old catalog-root link.", "Approve replacement of an old catalog-root link."},
 		{"index", "Lists bound repositories and every familiar home.", "List repositories and familiar homes."},
 		{"  --refresh", "Refreshes now and repairs managed links.", "Refresh now and repair managed links."},
+		{"where [RESOURCE]", "Prints paths for Grimoire, a familiar, or one resource. --source prints only its source.", "Print paths; --source prints one source path."},
+		{"  --source", "Prints only the source folder of RESOURCE.", "Print only the RESOURCE source path."},
+		{"  familiar NAME", "Prints both homes for one familiar.", "Print one familiar's skills and hooks homes."},
 		{"familiar [NAME]", "Chooses Global, Claude, OpenCode, or Codex.", "Set global, claude, opencode, or codex."},
 		{"config boring [true|false]", "Turns minimal, non-interactive output on or off.", "Set minimal, non-interactive output."},
 		{"hone", "Repairs the links you already installed.", "Repair installed links."},
@@ -1053,6 +1058,30 @@ type indexedFamiliarSkill struct {
 	Target string
 }
 
+type linkState int
+
+const (
+	linkAbsent linkState = iota
+	linkBlocked
+	linkVerified
+)
+
+// verifyInstalledLink reports whether link is absent, occupied by something
+// other than a symlink to target, or a verified link to target.
+func verifyInstalledLink(link, target string) linkState {
+	if _, err := os.Lstat(link); err != nil {
+		if os.IsNotExist(err) {
+			return linkAbsent
+		}
+		return linkBlocked
+	}
+	actual, err := linkTarget(link)
+	if err != nil || !samePath(actual, target) {
+		return linkBlocked
+	}
+	return linkVerified
+}
+
 func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamiliar {
 	familiars := availableFamiliars(paths)
 	indexed := make([]indexedFamiliar, 0, len(familiars))
@@ -1073,14 +1102,10 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 					home = entry.HookHome
 				}
 				link := filepath.Join(home, filepath.Base(rel))
-				if _, err := os.Lstat(link); err != nil {
-					if !os.IsNotExist(err) {
-						entry.Blocked++
-					}
+				switch verifyInstalledLink(link, target) {
+				case linkAbsent:
 					continue
-				}
-				actual, err := linkTarget(link)
-				if err != nil || !samePath(actual, target) {
+				case linkBlocked:
 					entry.Blocked++
 					continue
 				}

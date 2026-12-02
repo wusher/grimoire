@@ -1,0 +1,99 @@
+package grimoire
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func runWhere(t *testing.T, paths Paths, args ...string) (int, string) {
+	t.Helper()
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: Config{Boring: true}}
+	code := cli.Run(context.Background(), append([]string{"where"}, args...))
+	return code, out.String()
+}
+
+func TestWhereResourceReportsSourceCatalogAndInstalledLinksFromAnyCwd(t *testing.T) {
+	paths := testPaths(t)
+	initGit(t, paths.Repo)
+	makeSkill(t, paths, "", "alpha", "First")
+	source := filepath.Join(paths.Repo, "skills", "alpha")
+	linkTo := func(home string) string {
+		link := filepath.Join(home, "alpha")
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(source, link); err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	claudeLink := linkTo(filepath.Join(paths.ClaudeHome, "skills"))
+	t.Chdir(t.TempDir())
+
+	code, body := runWhere(t, paths, "alpha")
+	if code != 0 {
+		t.Fatalf("where alpha = %d: %s", code, body)
+	}
+	for _, want := range []string{
+		"resource=skill:alpha\tsource=" + source + "\tmarker=" + filepath.Join(source, "SKILL.md") + "\n",
+		"catalog_link=" + filepath.Join(paths.ConfigHome, "skills", "alpha") + "\tstatus=missing\n",
+		"familiar=claude\tinstalled=" + claudeLink + "\n",
+		"familiar=codex\tinstalled=not installed\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("output missing %q:\n%s", want, body)
+		}
+	}
+
+	if code, body := runWhere(t, paths, "--source", "alpha"); code != 0 || body != source+"\n" {
+		t.Fatalf("where --source = %d: %q", code, body)
+	}
+	if code, body := runWhere(t, paths, "--source"); code != 1 || !strings.Contains(body, "needs a resource") {
+		t.Fatalf("where --source alone = %d: %q", code, body)
+	}
+	if code, body := runWhere(t, paths, "nope"); code != 1 || !strings.Contains(body, "no skill or hook called nope") {
+		t.Fatalf("where unknown = %d: %q", code, body)
+	}
+}
+
+func TestWhereFamiliarPrintsBothHomes(t *testing.T) {
+	paths := testPaths(t)
+	code, body := runWhere(t, paths, "familiar", "claude")
+	want := "familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\tactive=true\n"
+	if code != 0 || body != want {
+		t.Fatalf("where familiar claude = %d: %q, want %q", code, body, want)
+	}
+	if code, body := runWhere(t, paths, "familiar", "bogus"); code != 1 || !strings.Contains(body, "unknown familiar") {
+		t.Fatalf("bogus familiar = %d: %q", code, body)
+	}
+}
+
+func TestWhereOverviewListsConfigHomesAndEnvOverrides(t *testing.T) {
+	paths := testPaths(t)
+	initGit(t, paths.Repo)
+	makeSkill(t, paths, "", "alpha", "First")
+	t.Setenv("GRIMOIRE_CLAUDE_HOME", paths.ClaudeHome)
+	t.Setenv("GRIMOIRE_REPO", "")
+	code, body := runWhere(t, paths)
+	if code != 0 {
+		t.Fatalf("where = %d: %s", code, body)
+	}
+	for _, want := range []string{
+		"grimoire_home=" + paths.ConfigHome + "\n",
+		"bindings=" + paths.BindingsFile() + "\n",
+		"catalog_skills=" + filepath.Join(paths.ConfigHome, "skills") + "\n",
+		"catalog_hooks=" + filepath.Join(paths.ConfigHome, "hooks") + "\n",
+		"env=GRIMOIRE_CLAUDE_HOME\tvalue=" + paths.ClaudeHome + "\n",
+		"familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\tactive=true\n",
+		"familiar=global\t",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("output missing %q:\n%s", want, body)
+		}
+	}
+}

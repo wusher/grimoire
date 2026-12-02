@@ -165,6 +165,10 @@ $ grimoire --help
 ║      index                 Lists bound repositories and every familiar       │
 ║                            home.                                             │
 ║        --refresh           Refreshes now and repairs managed links.          │
+║      where [RESOURCE]      Prints paths for Grimoire, a familiar, or one     │
+║                            resource. --source prints only its source.        │
+║        --source            Prints only the source folder of RESOURCE.        │
+║        familiar NAME       Prints both homes for one familiar.               │
 ║      familiar [NAME]       Chooses Global, Claude, OpenCode, or Codex.       │
 ║      config boring [true|false]                                              │
 ║          Turns minimal, non-interactive output on or off.                    │
@@ -335,6 +339,30 @@ $ grimoire index --refresh
 
                   0 pulled  ·  1 current
 ```
+
+### `grimoire where [RESOURCE]`
+
+Prints locations as plain tab-separated `key=value` lines. It works from any
+directory and changes nothing.
+
+With no argument it prints the Grimoire config, bindings and catalog skills and
+hooks paths, each familiar's `skills/` and `hooks/` homes with an `active=`
+marker, any `GRIMOIRE_*` environment overrides that are set, and each bound
+repository path. With a resource it prints the source folder, the
+`SKILL.md` or `HOOK.md` path, the catalog link, and each familiar's installed
+link or `not installed`.
+
+```console
+$ grimoire where
+$ grimoire where alpha
+$ grimoire where hook:guard
+$ grimoire where --source alpha
+$ grimoire where familiar claude
+```
+
+`--source` prints only the source folder, for use in scripts such as
+`cd "$(grimoire where --source alpha)"`. `familiar NAME` prints both homes of
+one familiar.
 
 ### `grimoire toc`
 
