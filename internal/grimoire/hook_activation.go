@@ -94,11 +94,11 @@ type settingsDoc struct {
 	raw     []byte
 	existed bool
 	mode    os.FileMode
-	top     map[string]json.RawMessage
+	top     *jsonObject
 }
 
 func loadSettings(path string) (*settingsDoc, error) {
-	doc := &settingsDoc{path: path, mode: 0o600, top: map[string]json.RawMessage{}}
+	doc := &settingsDoc{path: path, mode: 0o600, top: newJSONObject()}
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return doc, nil
@@ -113,16 +113,18 @@ func loadSettings(path string) (*settingsDoc, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return doc, nil
 	}
-	if err := json.Unmarshal(raw, &doc.top); err != nil || doc.top == nil {
+	top := newJSONObject()
+	if err := json.Unmarshal(raw, top); err != nil || top.isNull {
 		return nil, fmt.Errorf("settings %s is not a JSON object; fix it by hand first", path)
 	}
+	doc.top = top
 	return doc, nil
 }
 
-func (d *settingsDoc) events() (map[string]json.RawMessage, error) {
-	events := map[string]json.RawMessage{}
-	if raw, ok := d.top["hooks"]; ok {
-		if err := json.Unmarshal(raw, &events); err != nil || events == nil {
+func (d *settingsDoc) events() (*jsonObject, error) {
+	events := newJSONObject()
+	if raw, ok := d.top.get("hooks"); ok {
+		if err := json.Unmarshal(raw, events); err != nil || events.isNull {
 			return nil, fmt.Errorf("settings %s: \"hooks\" must be an object", d.path)
 		}
 	}
@@ -135,7 +137,7 @@ func (d *settingsDoc) groups(event string) ([]json.RawMessage, error) {
 		return nil, err
 	}
 	var groups []json.RawMessage
-	if raw, ok := events[event]; ok {
+	if raw, ok := events.get(event); ok {
 		if err := json.Unmarshal(raw, &groups); err != nil {
 			return nil, fmt.Errorf("settings %s: hooks.%s must be an array", d.path, event)
 		}
@@ -149,23 +151,23 @@ func (d *settingsDoc) setGroups(event string, groups []json.RawMessage) error {
 		return err
 	}
 	if len(groups) == 0 {
-		delete(events, event)
+		events.remove(event)
 	} else {
-		raw, err := json.Marshal(groups)
+		raw, err := marshalLiteral(groups)
 		if err != nil {
 			return err
 		}
-		events[event] = raw
+		events.set(event, raw)
 	}
-	if len(events) == 0 {
-		delete(d.top, "hooks")
+	if events.len() == 0 {
+		d.top.remove("hooks")
 		return nil
 	}
-	raw, err := json.Marshal(events)
+	raw, err := marshalLiteral(events)
 	if err != nil {
 		return err
 	}
-	d.top["hooks"] = raw
+	d.top.set("hooks", raw)
 	return nil
 }
 
@@ -240,11 +242,10 @@ func (d *settingsDoc) find(hook ownedHook, command string) (index int, match gro
 
 // save backs up the existing file once, then replaces it atomically.
 func (d *settingsDoc) save() error {
-	body, err := json.MarshalIndent(d.top, "", "  ")
+	body, err := marshalIndentLiteral(d.top)
 	if err != nil {
 		return err
 	}
-	body = append(body, '\n')
 	backup := d.path + settingsBackupSuffix
 	if d.existed {
 		if _, statErr := os.Lstat(backup); os.IsNotExist(statErr) {
@@ -348,7 +349,7 @@ func ActivateHook(paths Paths, skill Skill) ActivationResult {
 	if err != nil {
 		return activationBlocked(skill.Name, err)
 	}
-	raw, err := json.Marshal(groupJSON(want, want.Command))
+	raw, err := marshalLiteral(groupJSON(want, want.Command))
 	if err != nil {
 		return activationBlocked(skill.Name, err)
 	}
@@ -481,7 +482,7 @@ func repairHooks(catalog Catalog, ownership *ownershipState, dryRun bool) (chang
 			if groupErr != nil {
 				return changes, restore, groupErr
 			}
-			raw, marshalErr := json.Marshal(groupJSON(updated, command))
+			raw, marshalErr := marshalLiteral(groupJSON(updated, command))
 			if marshalErr != nil {
 				return changes, restore, marshalErr
 			}
