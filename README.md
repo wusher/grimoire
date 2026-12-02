@@ -13,10 +13,55 @@ below `hooks/` are supported. Grimoire only manages selections and symlinks.
 
 `HOOK.md` and each familiar's `hooks/` folder are **Grimoire storage
 conventions**, not a portable agent hook standard. Beyond requiring a regular
-`HOOK.md` marker, Grimoire does not validate hook contents or compatibility,
-register hooks, activate hooks, or execute hooks. If you separately activate a
+`HOOK.md` marker and checking the optional frontmatter below, Grimoire does not
+validate hook contents or compatibility, register hooks, activate hooks, or
+execute hooks. If you separately activate a
 linked hook through an agent or another tool, that hook can execute arbitrary
 code with that tool's permissions. Review hook source before activating it.
+
+### HOOK.md frontmatter
+
+`HOOK.md` may begin with a `---` frontmatter block. All keys are optional until
+you declare any activation key.
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Display name; should match the folder name. |
+| `description` | One-line summary shown in the catalog and picker. |
+| `event` | Agent event that triggers the hook, such as `PreToolUse`. Required once any activation key is set. |
+| `matcher` | Optional filter for the event, such as `Bash\|Edit`. Grimoire does not interpret it. |
+| `command` | Required with `event`. A path **relative to the hook folder**, optionally followed by arguments, such as `scripts/run.sh --strict`. Absolute paths, `~`, and paths that escape the folder are invalid. |
+| `timeout` | Optional positive whole number of seconds. |
+| `familiars` | Optional list of `global`, `claude`, `opencode`, `codex` (inline `[claude, codex]` or a block list). Omitted means every familiar. |
+
+```yaml
+---
+name: guard
+description: Block risky shell commands
+event: PreToolUse
+matcher: Bash
+command: scripts/guard.sh
+timeout: 30
+familiars: [claude]
+---
+```
+
+- **Command resolution.** The relative `command` is resolved to an absolute
+  path under the hook's source folder when a hook is activated. Grimoire stores
+  and displays the relative form; it never runs it.
+- **Events.** Claude Code event names are checked against the current
+  [hooks reference](https://code.claude.com/docs/en/hooks) (for example
+  `SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd`). An event
+  a targeted familiar does not recognise produces a warning when binding, never
+  a failure. Familiars without a verified event catalog are not checked.
+- **Storage-only hooks.** A `HOOK.md` with no frontmatter, or only `name` and
+  `description`, is stored and listed as "storage only".
+- **Invalid frontmatter blocks binding.** A missing `event` or `command`, an
+  absolute or escaping `command`, a bad `timeout`, an unknown familiar, a
+  duplicate key, or an unclosed block makes `grimoire bind` refuse that hook
+  with the reason. Fix the file and bind again.
+- `grimoire toc` and the bind picker show each hook's event and command, or
+  "storage only", or the invalid reason.
 
 Binding the first hook is a one-way state-format upgrade: `bindings.json` moves
 to the version 2 envelope and remains version 2 even if every hook is later

@@ -88,7 +88,16 @@ func skillRow(skill Skill) PickerRow {
 	if skill.Kind == HookKind {
 		name = "hook:" + name
 	}
-	return PickerRow{Name: name, Description: skill.Description, Skills: []Skill{skill}}
+	description := skill.Description
+	if skill.Kind == HookKind {
+		summary := skill.HookSummary()
+		if description == "" {
+			description = summary
+		} else {
+			description += " · " + summary
+		}
+	}
+	return PickerRow{Name: name, Description: description, Skills: []Skill{skill}}
 }
 
 func plural(count int) string {

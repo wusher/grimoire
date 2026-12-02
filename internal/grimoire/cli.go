@@ -385,6 +385,9 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 			if skill.Description != "" {
 				body = append(body, page.Blurb(skill.Description)...)
 			}
+			if skill.Kind == HookKind {
+				body = append(body, page.Blurb(skill.HookSummary())...)
+			}
 		}
 		if index < len(groups)-1 {
 			body = append(body, "")
@@ -1301,6 +1304,7 @@ func (c *CLI) showBindingResults(command, subtitle string, results []BindResult,
 			for _, change := range result.Changes {
 				c.writePathChange(c.Out, change)
 			}
+			c.writeBindWarnings(result)
 		}
 		if failed {
 			return 1, nil
@@ -1366,6 +1370,7 @@ func (c *CLI) showBindingResults(command, subtitle string, results []BindResult,
 		for _, change := range result.Changes {
 			c.writePathChange(c.Out, change)
 		}
+		c.writeBindWarnings(result)
 	}
 	if failed {
 		return 1, nil
@@ -1410,6 +1415,12 @@ func (c *CLI) warnCatalog(catalog Catalog) {
 		c.trouble(fmt.Sprintf("%s is used by %s. Rename one.", name, strings.Join(paths, " and ")))
 	}
 	c.warnTooDeep(catalog)
+}
+
+func (c *CLI) writeBindWarnings(result BindResult) {
+	for _, warning := range result.Warnings {
+		c.writeResponsive(c.Err, "warn", Amber, warning, Amber)
+	}
 }
 
 func (c *CLI) warnTooDeep(catalog Catalog) {
