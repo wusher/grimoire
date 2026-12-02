@@ -221,11 +221,29 @@ func (s Skill) ResolvedCommand() string {
 		return ""
 	}
 	first, rest := hookCommandPath(s.Hook.Command)
-	resolved := filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))
+	resolved := shellQuotePath(filepath.ToSlash(filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))))
 	if rest == "" {
 		return resolved
 	}
 	return resolved + " " + rest
+}
+
+// shellQuotePath quotes a script path for a POSIX shell (including Git Bash
+// on Windows). Paths made only of shell-safe characters stay bare; anything
+// else is wrapped in single quotes, with embedded single quotes written as
+// '\”. The user's argument string is never touched.
+func shellQuotePath(path string) string {
+	safe := path != ""
+	for _, r := range path {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_@%+=:,./-", r) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 // HookProblem reports invalid hook frontmatter that must block binding.

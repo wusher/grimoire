@@ -2,7 +2,9 @@ package grimoire
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -158,5 +160,60 @@ func TestHookPickerRowShowsEventAndCommand(t *testing.T) {
 	}
 	if row := skillRow(Skill{Kind: HookKind, Name: "h"}); !strings.Contains(row.Description, "storage only") {
 		t.Fatalf("row=%#v", row)
+	}
+}
+
+func TestShellQuotePathAndResolvedCommandQuoting(t *testing.T) {
+	cases := map[string]string{
+		"/safe/dir/run.sh":   "/safe/dir/run.sh",
+		"C:/Users/a/run.sh":  "C:/Users/a/run.sh",
+		"/with space/run.sh": "'/with space/run.sh'",
+		"/a;b/run.sh":        "'/a;b/run.sh'",
+		"/a&b/run.sh":        "'/a&b/run.sh'",
+		"/a$(id)/run.sh":     "'/a$(id)/run.sh'",
+		"/a`id`/run.sh":      "'/a`id`/run.sh'",
+		"/it's/run.sh":       `'/it'\''s/run.sh'`,
+		`/dq"/run.sh`:        `'/dq"/run.sh'`,
+		"/glob*/run.sh":      "'/glob*/run.sh'",
+		"":                   "''",
+	}
+	for in, want := range cases {
+		if got := shellQuotePath(in); got != want {
+			t.Errorf("shellQuotePath(%q)=%q want %q", in, got, want)
+		}
+	}
+	// Only the script path is quoted; the argument string is preserved verbatim.
+	dir := "/tmp/my hooks/it's;$(x)&"
+	hook := Skill{Kind: HookKind, Dir: dir, Hook: &HookSpec{Declared: true, Event: "Stop", Command: `scripts\run.sh --a "b c" $HOME; echo 'x'`}}
+	want := `'/tmp/my hooks/it'\''s;$(x)&/scripts/run.sh' --a "b c" $HOME; echo 'x'`
+	if got := hook.ResolvedCommand(); got != want {
+		t.Fatalf("resolved=%q want %q", got, want)
+	}
+}
+
+func TestResolvedCommandRoundTripsThroughShell(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("no POSIX sh")
+	}
+	dir := filepath.Join(t.TempDir(), `we ird;&$(touch pwned)'"dir`)
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nprintf '%s|' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "bin", "run.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hook := Skill{Kind: HookKind, Dir: dir, Hook: &HookSpec{Declared: true, Event: "Stop", Command: "bin/run.sh one 'two words'"}}
+	cmd := exec.Command(sh, "-c", hook.ResolvedCommand())
+	cmd.Dir = t.TempDir()
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "one|two words|" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	for _, d := range []string{cmd.Dir, dir, filepath.Dir(dir)} {
+		if _, err := os.Stat(filepath.Join(d, "pwned")); err == nil {
+			t.Fatalf("metacharacters executed: %s/pwned exists", d)
+		}
 	}
 }

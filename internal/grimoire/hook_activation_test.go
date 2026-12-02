@@ -322,3 +322,52 @@ func TestActivationOwnershipFailureRestoresSettings(t *testing.T) {
 		t.Fatalf("settings not restored: %s", raw)
 	}
 }
+
+func TestQuotedHookPathOwnershipAndHoneUseSameForm(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	oddRepo := filepath.Join(filepath.Dir(paths.Repo), "it's a;b&c$(x)")
+	if err := os.Rename(paths.Repo, oddRepo); err != nil {
+		t.Fatal(err)
+	}
+	paths.Repo = oddRepo
+	odd := filepath.Join(oddRepo, "hooks", filepath.Base(dir))
+	quoted := `'` + filepath.ToSlash(filepath.Join(odd, "bin", "run.sh")) + `'`
+	quoted = strings.ReplaceAll(quoted, "it's", `it'\''s`)
+	want := quoted + " --strict"
+
+	if code, out := runCLI(t, paths, false, "yes\n", "cast", "hook:guard"); code != 0 || !strings.Contains(out, "activated") {
+		t.Fatalf("cast code=%d out=%s", code, out)
+	}
+	groups := preToolUse(t, paths)
+	got := groups[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["command"]
+	if got != want {
+		t.Fatalf("settings command=%v want %q", got, want)
+	}
+	ownership, _ := configuredOwnership(paths)
+	if len(ownership.Hooks) != 1 || ownership.Hooks[0].Command != want {
+		t.Fatalf("ownership=%#v want %q", ownership.Hooks, want)
+	}
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skill Skill
+	for _, candidate := range catalog.Skills {
+		if candidate.Kind == HookKind && candidate.Name == "guard" {
+			skill = candidate
+		}
+	}
+	if !HookRegistered(paths, skill) {
+		t.Fatal("quoted entry not recognised as registered")
+	}
+	// Hone sees the same quoted form: nothing to fix.
+	if changes, err := Hone(paths, false); err != nil || hasChange(changes, "fixed", "guard") {
+		t.Fatalf("hone changes=%v err=%v", changes, err)
+	}
+	if code, out := runCLI(t, paths, false, "", "banish", "hook:guard"); code != 0 {
+		t.Fatalf("banish code=%d out=%s", code, out)
+	}
+	if len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("owned quoted entry not removed: %s", canonicalJSON(preToolUse(t, paths)))
+	}
+}
