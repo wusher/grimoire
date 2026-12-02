@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -283,11 +284,70 @@ func (p Page) Chapter(number int, name, note string) []string {
 }
 
 func (p Page) Entry(name, mark string, installed bool) string {
+	return p.EntryMarked(name, mark, installed, false)
+}
+
+// EntryMarked draws an entry; selected entries carry a pointer in the margin.
+func (p Page) EntryMarked(name, mark string, installed, selected bool) string {
 	color := Red
 	if installed {
 		color = Violet
 	}
-	return p.Fill("        "+p.theme.Paint(name, color), mark, "· ✦  ")
+	indent := "        "
+	if selected {
+		indent = "      " + p.theme.Paint("▸", Amber) + " "
+	}
+	return p.Fill(indent+p.theme.Paint(name, color), mark, "· ✦  ")
+}
+
+// PathLine draws a dim, left-trimmed path under an entry name.
+func (p Page) PathLine(path string) string {
+	const indent = 10
+	return strings.Repeat(" ", indent) + p.theme.Paint(trimPathLeft(path, max(1, p.Inner-indent)), Dim)
+}
+
+// trimPathLeft keeps the tail of a path, which is the part that tells
+// resources apart: ~/code/repo/skills/foo becomes .../skills/foo.
+func trimPathLeft(path string, room int) string {
+	if runewidth.StringWidth(path) <= room {
+		return path
+	}
+	if room <= 3 {
+		return runewidth.TruncateLeft(path, room, "")
+	}
+	tail := []rune(runewidth.TruncateLeft(path, room-3, ""))
+	for index, mark := range tail {
+		if mark == '/' && index > 0 && index < len(tail)-1 {
+			return "..." + string(tail[index:])
+		}
+	}
+	return "..." + string(tail)
+}
+
+// tildePath shortens the home directory for display.
+func tildePath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if strings.HasPrefix(path, home+string(filepath.Separator)) {
+		return "~" + path[len(home):]
+	}
+	return path
+}
+
+// tocPath is the location a toc entry shows: the first link when installed,
+// otherwise the source directory.
+func tocPath(skill Skill) string {
+	if skill.Installed() {
+		if links := skill.LinkPaths(); len(links) > 0 {
+			return tildePath(links[0])
+		}
+	}
+	return tildePath(skill.Dir)
 }
 
 func (p Page) Blurb(text string) []string {

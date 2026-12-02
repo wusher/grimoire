@@ -96,8 +96,16 @@ func (c *CLI) whereResource(selector string, sourceOnly bool) error {
 		fmt.Fprintln(c.Out, skill.Dir)
 		return nil
 	}
-	c.kv("resource="+skill.Selector(), "source="+skill.Dir, "marker="+skill.MarkerPath())
-	catalogLink := filepath.Join(c.Paths.CatalogRoot(skill.Kind), skill.Name)
+	for _, line := range whereResourceLines(c.Paths, *skill) {
+		c.kv(line...)
+	}
+	return nil
+}
+
+// whereResourceLines is shared by `grimoire where NAME` and the toc detail view.
+func whereResourceLines(paths Paths, skill Skill) [][]string {
+	lines := [][]string{{"resource=" + skill.Selector(), "source=" + skill.Dir, "marker=" + skill.MarkerPath()}}
+	catalogLink := filepath.Join(paths.CatalogRoot(skill.Kind), skill.Name)
 	state := "linked"
 	switch verifyInstalledLink(catalogLink, skill.Dir) {
 	case linkAbsent:
@@ -105,14 +113,14 @@ func (c *CLI) whereResource(selector string, sourceOnly bool) error {
 	case linkBlocked:
 		state = "blocked"
 	}
-	c.kv("catalog_link="+catalogLink, "status="+state)
+	lines = append(lines, []string{"catalog_link=" + catalogLink, "status=" + state})
 	for _, familiar := range familiarMetadata {
-		link := filepath.Join(familiar.resourceHome(c.Paths, skill.Kind), skill.Name)
+		link := filepath.Join(familiar.resourceHome(paths, skill.Kind), skill.Name)
 		if verifyInstalledLink(link, skill.Dir) == linkVerified {
-			c.kv("familiar="+familiar.name, "installed="+link)
+			lines = append(lines, []string{"familiar=" + familiar.name, "installed=" + link})
 		} else {
-			c.kv("familiar="+familiar.name, "installed=not installed")
+			lines = append(lines, []string{"familiar=" + familiar.name, "installed=not installed"})
 		}
 	}
-	return nil
+	return lines
 }

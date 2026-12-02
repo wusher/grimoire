@@ -282,7 +282,7 @@ func (c *CLI) toc(args []string) error {
 	}
 	if !c.Config.Boring && len(catalog.Skills) > 0 {
 		if input, output, ok := terminalFiles(c.In, c.Out); ok {
-			err := (CatalogBrowser{In: input, Out: output, Theme: c.theme(output), Familiar: c.Paths.Familiar}).Browse(catalog.Skills)
+			err := (CatalogBrowser{In: input, Out: output, Theme: c.theme(output), Familiar: c.Paths.Familiar, Paths: c.Paths}).Browse(catalog.Skills)
 			c.warnCatalog(catalog)
 			return err
 		}
@@ -303,7 +303,13 @@ func (c *CLI) printTOC(catalog Catalog) {
 			if skill.Installed() {
 				status = "installed"
 			}
-			c.writeResponsive(c.Out, "", Grey, resourceDisplayName(skill)+"\t"+status, Grey)
+			link := ""
+			if skill.Installed() {
+				if links := skill.LinkPaths(); len(links) > 0 {
+					link = links[0]
+				}
+			}
+			c.writeResponsive(c.Out, "", Grey, resourceDisplayName(skill)+"\t"+status+"\tsource="+skill.Dir+"\tlink="+link, Grey)
 		}
 		return
 	}
@@ -336,7 +342,15 @@ func tocFolio(installed, total int, familiar string) string {
 }
 
 func tocSkillBody(page Page, theme Theme, skills []Skill, multipleRepositories bool) ([]string, int) {
+	body, installed, _ := tocSkillBodyAt(page, theme, skills, multipleRepositories, "")
+	return body, installed
+}
+
+// tocSkillBodyAt also marks the selected entry (by identity) and reports the
+// first line of every entry so a viewport can follow the selection.
+func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories bool, selected string) ([]string, int, map[string]int) {
 	body := []string{}
+	starts := map[string]int{}
 	installed := 0
 	groups := orderedGroupsFor(skills, multipleRepositories)
 	for index, group := range groups {
@@ -362,7 +376,9 @@ func tocSkillBody(page Page, theme Theme, skills []Skill, multipleRepositories b
 			if skill.Kind == HookKind {
 				name = theme.Tag("hook", Magenta) + "hook:" + name
 			}
-			body = append(body, page.Entry(name, status, isInstalled))
+			starts[skill.identity()] = len(body)
+			body = append(body, page.EntryMarked(name, status, isInstalled, selected != "" && skill.identity() == selected))
+			body = append(body, page.PathLine(tocPath(skill)))
 			if skill.Description != "" {
 				body = append(body, page.Blurb(skill.Description)...)
 			}
@@ -371,7 +387,7 @@ func tocSkillBody(page Page, theme Theme, skills []Skill, multipleRepositories b
 			body = append(body, "")
 		}
 	}
-	return body, installed
+	return body, installed, starts
 }
 
 type skillGroup struct {

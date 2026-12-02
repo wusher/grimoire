@@ -115,12 +115,17 @@ func rankSkills(query string, skills []Skill) []Skill {
 }
 
 func skillMatchScore(query string, skill Skill) (int, bool) {
+	return skillMatchScoreWith(query, skill)
+}
+
+// skillMatchScoreWith also matches the extra text, such as a displayed path.
+func skillMatchScoreWith(query string, skill Skill, extra ...string) (int, bool) {
 	terms := strings.Fields(query)
 	if len(terms) == 0 {
 		return 0, true
 	}
 	tokens := []string{skill.Name, skill.Group, skill.Kind.Name()}
-	for _, field := range []string{skill.Name, skill.Group, skill.Description} {
+	for _, field := range append([]string{skill.Name, skill.Group, skill.Description}, extra...) {
 		tokens = append(tokens, strings.FieldsFunc(field, func(mark rune) bool {
 			return !unicode.IsLetter(mark) && !unicode.IsNumber(mark)
 		})...)

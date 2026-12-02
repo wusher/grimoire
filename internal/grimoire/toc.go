@@ -16,6 +16,7 @@ type CatalogBrowser struct {
 	Out      *os.File
 	Theme    Theme
 	Familiar string
+	Paths    Paths
 }
 
 // Browse shows the book page in a searchable, full-screen view.
@@ -33,15 +34,22 @@ func (b CatalogBrowser) Browse(skills []Skill) error {
 
 	query := ""
 	scroll := 0
+	cursor := 0
+	detail := false
 	reader := bufio.NewReader(b.In)
 	drawn := false
 	lastSize := viewport{}
-	maxScroll := 0
 	for {
 		size := terminalViewport(b.Out)
 		if !drawn || size != lastSize {
-			maxScroll = b.draw(skills, query, scroll, size)
-			scroll = min(scroll, maxScroll)
+			found := filterCatalogSkills(query, skills)
+			cursor = min(max(0, cursor), max(0, len(found)-1))
+			if detail && len(found) > 0 {
+				drawViewport(b.Out, b.detailFrame(found[cursor], size.columns, size.rows), size)
+			} else {
+				detail = false
+				_, scroll = b.drawAt(skills, query, scroll, cursor, size)
+			}
 			drawn = true
 			lastSize = size
 		}
@@ -56,17 +64,31 @@ func (b CatalogBrowser) Browse(skills []Skill) error {
 			return err
 		}
 		switch key {
-		case "enter", "escape", "interrupt":
+		case "interrupt":
 			return nil
+		case "escape":
+			if !detail {
+				return nil
+			}
+			detail = false
+		case "enter":
+			if detail {
+				detail = false
+			} else if len(filterCatalogSkills(query, skills)) > 0 {
+				detail = true
+			} else {
+				return nil
+			}
 		case "up":
-			scroll = max(0, scroll-1)
+			cursor = max(0, cursor-1)
 		case "down":
-			scroll = min(maxScroll, scroll+1)
+			cursor++
 		default:
 			var changed bool
 			query, changed = editCatalogQuery(query, key)
 			if changed {
 				scroll = 0
+				cursor = 0
 			}
 		}
 		drawn = false
@@ -91,24 +113,52 @@ func editCatalogQuery(query, key string) (string, bool) {
 	}
 }
 
-func (b CatalogBrowser) draw(skills []Skill, query string, scroll int, size viewport) int {
-	lines, maxScroll := b.frame(skills, query, scroll, size.columns, size.rows)
+func (b CatalogBrowser) drawAt(skills []Skill, query string, scroll, cursor int, size viewport) (int, int) {
+	lines, maxScroll, scroll := b.frameAt(skills, query, scroll, cursor, size.columns, size.rows)
 	drawViewport(b.Out, lines, size)
-	return maxScroll
+	return maxScroll, scroll
 }
 
 func (b CatalogBrowser) frame(skills []Skill, query string, scroll, columns, height int) ([]string, int) {
+	lines, maxScroll, _ := b.frameAt(skills, query, scroll, -1, columns, height)
+	return lines, maxScroll
+}
+
+// detailFrame shows what `grimoire where NAME` prints for one resource.
+func (b CatalogBrowser) detailFrame(skill Skill, columns, height int) []string {
 	minimum := viewport{columns: 40, rows: 13}
 	size := viewport{columns: columns, rows: height}
 	if columns < minimum.columns || height < minimum.rows {
-		return smallViewportFrame(size, minimum), max(0, scroll)
+		return smallViewportFrame(size, minimum)
+	}
+	theme := b.Theme
+	theme.columns = columns
+	page := newPageWidth(theme, columns)
+	body := []string{""}
+	for _, fields := range whereResourceLines(b.Paths, skill) {
+		line := strings.Join(fields, "  ")
+		body = append(body, " "+theme.Trim(line, page.Inner-2))
+	}
+	body = append(body, "", page.Centered(page.Quiet(theme.Trim("enter or esc returns to the list", page.Inner))))
+	return fitViewport(page.Bind(body, "grimoire", "where "+skill.Name, ""), size)
+}
+
+func (b CatalogBrowser) frameAt(skills []Skill, query string, scroll, cursor, columns, height int) ([]string, int, int) {
+	minimum := viewport{columns: 40, rows: 13}
+	size := viewport{columns: columns, rows: height}
+	if columns < minimum.columns || height < minimum.rows {
+		return smallViewportFrame(size, minimum), max(0, scroll), max(0, scroll)
 	}
 	theme := b.Theme
 	theme.columns = columns
 	page := newPageWidth(theme, columns)
 	multipleRepositories := multipleSkillRepositories(skills)
 	found := filterCatalogSkills(query, skills)
-	content, _ := tocSkillBody(page, theme, found, multipleRepositories)
+	selected := ""
+	if cursor >= 0 && len(found) > 0 {
+		selected = found[min(cursor, len(found)-1)].identity()
+	}
+	content, _, starts := tocSkillBodyAt(page, theme, found, multipleRepositories, selected)
 	if len(found) == 0 {
 		content = []string{
 			"",
@@ -119,6 +169,14 @@ func (b CatalogBrowser) frame(skills []Skill, query string, scroll, columns, hei
 	bodyHeight := max(4, height-9)
 	viewHeight := max(1, bodyHeight-3)
 	maxScroll := max(0, len(content)-viewHeight)
+	if start, ok := starts[selected]; ok && selected != "" {
+		// Keep the selected entry (name, path and blurb) in view.
+		if start < scroll {
+			scroll = start
+		} else if start+3 > scroll+viewHeight {
+			scroll = start + 3 - viewHeight
+		}
+	}
 	scroll = min(max(0, scroll), maxScroll)
 	end := min(len(content), scroll+viewHeight)
 	visible := append([]string(nil), content[scroll:end]...)
@@ -136,15 +194,15 @@ func (b CatalogBrowser) frame(skills []Skill, query string, scroll, columns, hei
 		shownQuery = theme.Paint(shownQuery, Amber)
 	}
 	searchLine := page.Fill("  "+prompt+"  "+shownQuery, theme.Paint(matchText, Grey), "· ")
-	controls := "↑ ↓ scroll  ·  type to search  ·  enter or esc closes"
+	controls := "↑ ↓ select  ·  type to search  ·  enter opens  ·  esc closes"
 	if maxScroll > 0 {
-		controls = fmt.Sprintf("↑ ↓ scroll %d/%d  ·  type to search  ·  enter or esc closes", scroll+1, maxScroll+1)
+		controls = fmt.Sprintf("↑ ↓ select %d/%d  ·  type to search  ·  enter opens  ·  esc closes", scroll+1, maxScroll+1)
 	}
 	body := []string{searchLine, ""}
 	body = append(body, visible...)
 	body = append(body, page.Centered(page.Quiet(theme.Trim(controls, page.Inner))))
 	folio := tocFolio(installedSkillCount(skills), len(skills), b.Familiar)
-	return fitViewport(page.Bind(body, "grimoire", "table of contents", folio), size), maxScroll
+	return fitViewport(page.Bind(body, "grimoire", "table of contents", folio), size), maxScroll, scroll
 }
 
 func filterCatalogSkills(query string, skills []Skill) []Skill {
@@ -160,7 +218,7 @@ func filterCatalogSkills(query string, skills []Skill) []Skill {
 		}
 		searchable := skill
 		searchable.Group = group
-		if _, ok := skillMatchScore(query, searchable); ok {
+		if _, ok := skillMatchScoreWith(query, searchable, tocPath(skill), skill.Dir); ok {
 			found = append(found, skill)
 		}
 	}
