@@ -65,6 +65,11 @@ type RefreshResult struct {
 	before   string
 	after    string
 	repaired int
+	// Range, Commits and Resources describe an update: the short commit
+	// range, its commit count and each changed bound skill or hook.
+	Range     string
+	Commits   int
+	Resources []ChangedResource
 }
 
 type RefreshChange struct {
@@ -85,47 +90,64 @@ func PullLatest(repository string) RefreshResult {
 type preMergeCheck func(before, target string) error
 
 func pullLatest(repository string, preMerge preMergeCheck) RefreshResult {
+	before, target, early := fetchRepository(repository, preMerge)
+	if early != nil {
+		return *early
+	}
+	return mergeFetched(repository, before, target)
+}
+
+// fetchRepository runs every safety check and the fetch, then returns the
+// current HEAD and the fetched upstream commit. It never changes the worktree.
+// A non-nil result means the repository must be left alone.
+func fetchRepository(repository string, preMerge preMergeCheck) (string, string, *RefreshResult) {
+	stop := func(result RefreshResult) (string, string, *RefreshResult) { return "", "", &result }
 	info, statErr := os.Stat(repository)
 	if statErr != nil || !info.IsDir() {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "folder is missing"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "folder is missing"})
 	}
 	dirty, err := worktreeChanges(repository)
 	if err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "not a Git repository"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "not a Git repository"})
 	}
 	if dirty != "" {
-		return RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "uncommitted changes; left alone"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "uncommitted changes; left alone"})
 	}
 	if _, err := gitOutput(repository, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "no upstream branch"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "no upstream branch"})
 	}
 	before, err := gitOutput(repository, "rev-parse", "HEAD")
 	if err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot read HEAD"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot read HEAD"})
 	}
 	if _, err := gitOutput(repository, "fetch"); err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "fetch failed"}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "fetch failed"})
 	}
 	dirty, err = worktreeChanges(repository)
 	if err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot recheck worktree after fetch", before: before}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot recheck worktree after fetch", before: before})
 	}
 	if dirty != "" {
-		return RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "worktree changed during fetch; left alone", before: before}
+		return stop(RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "worktree changed during fetch; left alone", before: before})
 	}
 	current, err := gitOutput(repository, "rev-parse", "HEAD")
 	if err != nil || current != before {
-		return RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "HEAD changed during fetch; left alone", before: before}
+		return stop(RefreshResult{Repo: repository, Status: RefreshSkipped, Message: "HEAD changed during fetch; left alone", before: before})
 	}
 	target, err := gitOutput(repository, "rev-parse", "@{u}^{commit}")
 	if err != nil {
-		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot read upstream after fetch; left alone", before: before}
+		return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot read upstream after fetch; left alone", before: before})
 	}
 	if preMerge != nil {
 		if err := preMerge(before, target); err != nil {
-			return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "unsafe hook update; left alone: " + err.Error(), before: before}
+			return stop(RefreshResult{Repo: repository, Status: RefreshFailed, Message: "unsafe hook update; left alone: " + err.Error(), before: before})
 		}
 	}
+	return before, target, nil
+}
+
+// mergeFetched fast-forwards to a target that fetchRepository approved.
+func mergeFetched(repository, before, target string) RefreshResult {
 	if _, err := gitOutput(repository, "merge", "--ff-only", target); err != nil {
 		return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "not fast-forward; left alone"}
 	}
@@ -143,6 +165,20 @@ func worktreeChanges(repository string) (string, error) {
 // RefreshRepository finds a locally renamed repository, fast-forwards it, and
 // reconciles managed links with path renames in the pulled commits.
 func RefreshRepository(paths Paths, repository BoundRepository) RefreshResult {
+	return refreshRepository(paths, repository, false)
+}
+
+// UpdateRepository is RefreshRepository plus an account of the pulled commits
+// and the bound resources they changed. With checkOnly it fetches and reports
+// what an update would change, and touches neither worktree nor links.
+func UpdateRepository(paths Paths, repository BoundRepository, checkOnly bool) RefreshResult {
+	return refreshRepository(paths, repository, checkOnly)
+}
+
+func refreshRepository(paths Paths, repository BoundRepository, checkOnly bool) RefreshResult {
+	if checkOnly {
+		return checkRepository(repository)
+	}
 	original := repository.Path
 	changes := []RefreshChange{}
 	repaired := 0
@@ -181,6 +217,7 @@ func RefreshRepository(paths Paths, repository BoundRepository) RefreshResult {
 	if result.Status == RefreshFailed {
 		return result
 	}
+	describeUpdate(&result, repository, result.before, result.after)
 
 	from := repository.Revision
 	if from == "" {
