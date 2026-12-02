@@ -10,13 +10,15 @@ import (
 type Skill struct {
 	// Kind identifies the resource marker and destination. The zero value is a
 	// skill so programs constructing Skill values continue to work unchanged.
-	Kind            ResourceKind
-	Dir             string
-	Name            string
-	Group           string
-	Repository      string
-	DeclaredName    string
-	Description     string
+	Kind         ResourceKind
+	Dir          string
+	Name         string
+	Group        string
+	Repository   string
+	DeclaredName string
+	Description  string
+	// Hook holds parsed HOOK.md activation frontmatter; nil for skills.
+	Hook            *HookSpec
 	repositoryLabel string
 	homes           []string
 }
@@ -66,6 +68,10 @@ func readResource(dir, resourceRoot string, homes []string, kind ResourceKind) S
 	front := readFrontmatter(filepath.Join(abs, kind.Marker()))
 	skill.DeclaredName = front["name"]
 	skill.Description = front["description"]
+	if kind == HookKind {
+		spec := ReadHookSpec(filepath.Join(abs, kind.Marker()))
+		skill.Hook = &spec
+	}
 	return skill
 }
 

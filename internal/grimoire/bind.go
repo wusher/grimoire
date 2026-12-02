@@ -28,6 +28,8 @@ type BindResult struct {
 	Target  string
 	Message string
 	Changes []PathChange
+	// Warnings are non-fatal observations such as an unknown hook event.
+	Warnings []string
 }
 
 // BindingOptions controls changes that need explicit caller approval.
@@ -159,6 +161,18 @@ func BindSkillsWithOptions(paths Paths, repository string, chosen []Skill, optio
 }
 
 func bindSkills(paths Paths, repository string, chosen []Skill, options BindingOptions) BindResult {
+	blocked, warnings := hookBindingCheck(chosen)
+	if blocked != "" {
+		return bindFailure(paths.Binding(), repository, blocked)
+	}
+	result := bindSkillsLocked(paths, repository, chosen, options)
+	if result.OK() {
+		result.Warnings = warnings
+	}
+	return result
+}
+
+func bindSkillsLocked(paths Paths, repository string, chosen []Skill, options BindingOptions) BindResult {
 	root, err := absolute(repository)
 	if err != nil {
 		return bindFailure(paths.Binding(), repository, err.Error())
