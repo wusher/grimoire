@@ -477,6 +477,13 @@ func repairHooks(catalog Catalog, ownership *ownershipState, dryRun bool) (chang
 		}
 		updated := record
 		updated.Command = command
+		// Follow the folder to its new home so the hook-review protection keeps
+		// watching it. The approved Hash is never recomputed from new content: a
+		// pure move keeps the same hash, while changed content keeps the old
+		// hash and so is still caught and deactivated by reviewHooks.
+		if wanted.Dir != "" {
+			updated.Dir = wanted.Dir
+		}
 		if !dryRun {
 			groups, groupErr := doc.groups(record.Event)
 			if groupErr != nil {

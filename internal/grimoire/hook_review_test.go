@@ -206,3 +206,109 @@ func TestReviewHooksReportsEachDeactivationStatusTruthfully(t *testing.T) {
 		})
 	}
 }
+
+func hookOwnership(t *testing.T, paths Paths) ownedHook {
+	t.Helper()
+	ownership, err := configuredOwnership(paths)
+	if err != nil || len(ownership.Hooks) != 1 {
+		t.Fatalf("ownership=%#v err=%v", ownership, err)
+	}
+	return ownership.Hooks[0]
+}
+
+func TestHoneFolderMoveKeepsApprovedHashAndFollowsDir(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	approved := hookOwnership(t, paths).Hash
+	moved := filepath.Join(paths.Repo, "hooks", "relocated", "guard")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	if record.Dir != moved || record.Hash != approved || HashHookFolder(record.Dir) != record.Hash {
+		t.Fatalf("record=%#v approved=%s", record, approved)
+	}
+}
+
+func TestHoneMoveWithChangedContentIsNeverSilentlyApproved(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	approved := hookOwnership(t, paths).Hash
+	moved := filepath.Join(paths.Repo, "hooks", "relocated", "guard")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moved, "bin", "run.sh"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	if record.Dir != moved || record.Hash != approved || HashHookFolder(moved) == record.Hash {
+		t.Fatalf("changed content approved or dir stale: %#v", record)
+	}
+}
+
+func moveGuardUpstream(t *testing.T, origin string, change bool) {
+	t.Helper()
+	newDir := filepath.Join(origin, "hooks", "moved", "guard")
+	if err := os.MkdirAll(filepath.Dir(newDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(origin, "hooks", "guard"), newDir); err != nil {
+		t.Fatal(err)
+	}
+	if change {
+		if err := os.WriteFile(filepath.Join(newDir, "bin", "run.sh"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitCommitAll(t, origin, "move")
+}
+
+func TestUpdateAfterPureMoveKeepsHookActiveAndRepoints(t *testing.T) {
+	paths, origin, clone := reviewFixture(t)
+	approved := hookOwnership(t, paths).Hash
+	moveGuardUpstream(t, origin, false)
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || strings.Contains(out, "deactivated") {
+		t.Fatalf("update code=%d out=%s", code, out)
+	}
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	newDir := filepath.Join(clone, "hooks", "moved", "guard")
+	if record.Dir != newDir || record.Hash != approved || len(preToolUse(t, paths)) != 1 {
+		t.Fatalf("record=%#v", record)
+	}
+	// Subsequent content change is reviewed at the new location.
+	if err := os.WriteFile(filepath.Join(origin, "hooks", "moved", "guard", "bin", "run.sh"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, origin, "change after move")
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || !strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("later update code=%d out=%s", code, out)
+	}
+}
+
+func TestUpdateAfterMoveWithChangedContentDeactivates(t *testing.T) {
+	paths, origin, _ := reviewFixture(t)
+	moveGuardUpstream(t, origin, true)
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || !strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("update code=%d out=%s", code, out)
+	}
+}
