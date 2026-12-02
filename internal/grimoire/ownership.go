@@ -25,6 +25,10 @@ type ownedHook struct {
 	Matcher  string `json:"matcher,omitempty"`
 	Command  string `json:"command"`
 	Timeout  int    `json:"timeout,omitempty"`
+	// Dir and Hash record the hook folder and its content hash at activation.
+	// Older records without them are never reviewed.
+	Dir  string `json:"dir,omitempty"`
+	Hash string `json:"hash,omitempty"`
 }
 
 type ownershipState struct {

@@ -137,6 +137,7 @@ var helpSections = []helpSection{
 		{"  familiar NAME", "Prints both homes for one familiar.", "Print one familiar's skills and hooks homes."},
 		{"familiar [NAME]", "Chooses Global, Claude, OpenCode, or Codex.", "Set global, claude, opencode, or codex."},
 		{"config boring [true|false]", "Turns minimal, non-interactive output on or off.", "Set minimal, non-interactive output."},
+		{"config hookreview [true|false|on|off]", "Turns review of changed active hooks on or off (default on).", "Review changed active hooks on update."},
 		{"hone", "Repairs the links you already installed.", "Repair installed links."},
 		{"  --dry-run", "Shows the report. Changes nothing.", "Show the report without changes."},
 		{"help | -h | --help", "Shows this page.", "Show this help."},
@@ -1041,6 +1042,7 @@ func (c *CLI) index(args []string) (int, error) {
 	failed := false
 	for _, repository := range repositories {
 		result := RefreshRepository(c.Paths, repository)
+		c.reviewHooks(&result)
 		results = append(results, result)
 		if result.Status == RefreshFailed {
 			failed = true

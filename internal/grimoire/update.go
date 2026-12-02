@@ -187,6 +187,9 @@ func (c *CLI) update(args []string) (int, error) {
 	failed := false
 	for _, repository := range repositories {
 		result := UpdateRepository(c.Paths, repository, check)
+		if !check {
+			c.reviewHooks(&result)
+		}
 		results = append(results, result)
 		if result.Status == RefreshFailed {
 			failed = true

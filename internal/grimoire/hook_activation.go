@@ -61,7 +61,7 @@ func HookActivation(paths Paths, skill Skill) (ownedHook, bool) {
 	if command == "" {
 		return ownedHook{}, false
 	}
-	return ownedHook{Name: skill.Name, Settings: filepath.Clean(paths.ClaudeSettingsPath()), Event: skill.Hook.Event, Matcher: skill.Hook.Matcher, Command: command, Timeout: skill.Hook.Timeout}, true
+	return ownedHook{Name: skill.Name, Settings: filepath.Clean(paths.ClaudeSettingsPath()), Event: skill.Hook.Event, Matcher: skill.Hook.Matcher, Command: command, Timeout: skill.Hook.Timeout, Dir: skill.Dir, Hash: HashHookFolder(skill.Dir)}, true
 }
 
 type settingsDoc struct {
