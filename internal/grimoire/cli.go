@@ -87,6 +87,8 @@ func (c *CLI) Run(_ context.Context, args []string) int {
 		code, err = c.unbind(args)
 	case "index":
 		code, err = c.index(args)
+	case "update":
+		code, err = c.update(args)
 	case "where":
 		code, err = c.where(args)
 	case "effigy":
@@ -128,6 +130,8 @@ var helpSections = []helpSection{
 		{"  --replace-legacy-root", "Approves replacement of an old catalog-root link.", "Approve replacement of an old catalog-root link."},
 		{"index", "Lists bound repositories and every familiar home.", "List repositories and familiar homes."},
 		{"  --refresh", "Refreshes now and repairs managed links.", "Refresh now and repair managed links."},
+		{"update [RESOURCE|REPO]", "Pulls bound repositories and reports changed skills and hooks. Without a selector, updates every repository.", "Pull repos; RESOURCE or REPO limits."},
+		{"  --check", "Fetches only and reports what would change. Changes nothing.", "Fetch only; change nothing."},
 		{"where [RESOURCE]", "Prints paths for Grimoire, a familiar, or one resource. --source prints only its source.", "Print paths; --source prints one source path."},
 		{"  --source", "Prints only the source folder of RESOURCE.", "Print only the RESOURCE source path."},
 		{"  familiar NAME", "Prints both homes for one familiar.", "Print one familiar's skills and hooks homes."},
@@ -1138,6 +1142,12 @@ func (c *CLI) showRefresh(results []RefreshResult) {
 				pulled++
 			}
 			c.writeResponsive(c.Out, "", Grey, shortPath(result.Repo, c.Paths.Home)+" "+result.Message, Grey)
+			if line := commitSummary(result); line != "" {
+				c.writeResponsive(c.Out, "", Grey, line, Grey)
+			}
+			for _, resource := range result.Resources {
+				c.writeResponsive(c.Out, "", Grey, resourceSummary(resource), Grey)
+			}
 			for _, change := range result.Changes {
 				label := change.Action
 				if change.Name != "" {
@@ -1169,6 +1179,13 @@ func (c *CLI) showRefresh(results []RefreshResult) {
 			pulled++
 		}
 		c.writeResponsive(c.Out, icon, color, shortPath(result.Repo, c.Paths.Home)+" "+result.Message, color)
+		if line := commitSummary(result); line != "" {
+			c.writeResponsive(c.Out, "", Grey, line, Grey)
+		}
+		for _, resource := range result.Resources {
+			resourceColor := resource.color()
+			c.writeResponsive(c.Out, "wrench", resourceColor, resourceSummary(resource), resourceColor)
+		}
 		for _, change := range result.Changes {
 			changeColor := Cyan
 			if change.Action == "renamed" || change.Action == "moved" {

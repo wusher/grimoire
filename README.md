@@ -277,6 +277,16 @@ unbind which?
 arrows move  space marks  right opens  left closes  enter confirms  esc quits
 ```
 
+### `grimoire update [RESOURCE|REPO] [--check]`
+
+Pulls bound repositories the same safe way as `index --refresh` (fast-forward
+only, dirty trees left alone, renames and link repairs kept) and reports the
+commit range and count plus every changed bound skill and hook with its changed
+files. Changed hooks print in red before the summary. With no argument it
+updates every bound repository; a resource name or repository name/path updates
+only that repository. `--check` fetches only and reports what would change,
+leaving worktrees, links and bindings untouched. `index --refresh` remains.
+
 ### `grimoire index [--refresh]`
 
 Lists every bound repository and every familiar's `skills/` and `hooks/` homes.
