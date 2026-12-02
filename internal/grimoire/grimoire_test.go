@@ -954,8 +954,11 @@ func TestCatalogBrowserUsesTheTerminalWidth(t *testing.T) {
 	}
 	lines, _ := (CatalogBrowser{Theme: Theme{columns: 120}}).frame(catalog.Skills, "", 0, 120, 24)
 	for index, line := range lines {
-		if width := visibleWidth(line); width != 120 {
-			t.Errorf("line %d width = %d, want 120", index, width)
+		if width := visibleWidth(line); width != 100 {
+			t.Errorf("line %d width = %d, want 100", index, width)
+		}
+		if trimmed := strings.TrimLeft(line, " "); trimmed != "" && len(line)-len(trimmed) != 20 {
+			t.Errorf("line %d margin = %d, want 20", index, len(line)-len(trimmed))
 		}
 	}
 }
@@ -1209,12 +1212,12 @@ func TestPageUsesSmallReportedWidths(t *testing.T) {
 
 func TestPageUsesWideReportedWidth(t *testing.T) {
 	page := NewPage(Theme{columns: 160})
-	if page.Width != 160 {
-		t.Fatalf("page width = %d, want 160", page.Width)
+	if page.Width != 80 || page.Margin != 40 {
+		t.Fatalf("page width/margin = %d/%d, want 80/40", page.Width, page.Margin)
 	}
 	for index, line := range page.Bind([]string{"content"}, "index", "repositories", "folio") {
-		if width := visibleWidth(line); width != 160 {
-			t.Errorf("line %d width = %d, want 160", index, width)
+		if width := visibleWidth(line); width != 120 {
+			t.Errorf("line %d width = %d, want 120", index, width)
 		}
 	}
 }
@@ -1825,9 +1828,9 @@ func TestIndexUsesReportedWidthAndShowsUninstalledBoundCount(t *testing.T) {
 	if !strings.Contains(out.String(), "0 of 1 bound skill installed") {
 		t.Fatalf("index lost the bound count for empty familiar homes:\n%s", out.String())
 	}
-	for index, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		if width := visibleWidth(line); width != columns {
-			t.Errorf("index line %d width = %d, want %d: %q", index, width, columns, line)
+	for index, line := range strings.Split(strings.Trim(out.String(), "\n"), "\n") {
+		if width := visibleWidth(line); width != 100 {
+			t.Errorf("index line %d width = %d, want 100: %q", index, width, line)
 		}
 	}
 }
@@ -2304,5 +2307,35 @@ func TestHelpSectionsKeepRichAndPlainIntent(t *testing.T) {
 	}
 	if !strings.Contains(plain, "RESOURCE required") || !strings.Contains(plain, "SELECTOR required") {
 		t.Errorf("plain help entries lost the requirement notices:\n%s", plain)
+	}
+}
+
+func TestPageCapsWidthAndCenters(t *testing.T) {
+	for _, tc := range []struct{ columns, width, margin int }{{200, 80, 60}, {60, 60, 0}, {80, 80, 0}, {81, 80, 0}, {120, 80, 20}} {
+		page := NewPage(Theme{columns: tc.columns})
+		if page.Width != tc.width || page.Margin != tc.margin {
+			t.Errorf("columns %d: width/margin = %d/%d, want %d/%d", tc.columns, page.Width, page.Margin, tc.width, tc.margin)
+		}
+		for index, line := range page.Bind([]string{"content"}, "grimoire", "sub", "folio") {
+			if got := visibleWidth(strings.TrimLeft(line, " ")); got > 80 {
+				t.Errorf("columns %d line %d content width %d > 80", tc.columns, index, got)
+			}
+			if lead := len(line) - len(strings.TrimLeft(line, " ")); line[len(line)-1] != ' ' && lead < tc.margin {
+				t.Errorf("columns %d line %d margin %d < %d", tc.columns, index, lead, tc.margin)
+			}
+		}
+	}
+}
+
+func TestPageStaysCenteredOnResize(t *testing.T) {
+	size := viewport{columns: 200, rows: 30}
+	for _, columns := range []int{200, 150, 100} {
+		size.columns = columns
+		lines := fitViewport(NewPage(Theme{columns: columns}).Bind([]string{"x"}, "grimoire", "", "f"), size)
+		top := lines[0]
+		left := len(top) - len(strings.TrimLeft(top, " "))
+		if want := (columns - 80) / 2; left != want || visibleWidth(top) != left+80 {
+			t.Errorf("columns %d: margin %d (want %d), line width %d", columns, left, want, visibleWidth(top))
+		}
 	}
 }

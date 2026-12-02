@@ -141,7 +141,7 @@ func (c *CLI) help(out io.Writer) {
 	}
 	theme := c.theme(out)
 	page := NewPage(theme)
-	content := Page{theme: theme, Width: min(page.Width, 94), Inner: min(page.Inner, 88)}
+	content := page
 	body := []string{}
 	if page.Inner >= 58 {
 		body = drawSigil(tomeSigil, page, theme, Violet)
@@ -551,10 +551,10 @@ func (c *CLI) installSummary(results []InstallResult, where string) {
 	}
 	rule := theme.Paint(strings.Repeat("─", 12)+" ✦ "+strings.Repeat("─", 12), Dim)
 	fmt.Fprintln(c.Out)
-	fmt.Fprintln(c.Out, page.Centered(clipVisible(rule, page.Inner)))
+	fmt.Fprintln(c.Out, page.Indent(page.Centered(clipVisible(rule, page.Inner))))
 	fmt.Fprintln(c.Out)
-	fmt.Fprintln(c.Out, page.Centered(theme.Paint(theme.Trim(strings.Join(names, "  ·  "), page.Inner), Violet)))
-	fmt.Fprintln(c.Out, page.Centered(clipVisible(strings.Join(words, theme.Paint("  ·  ", Dim)), page.Inner)))
+	fmt.Fprintln(c.Out, page.Indent(page.Centered(theme.Paint(theme.Trim(strings.Join(names, "  ·  "), page.Inner), Violet))))
+	fmt.Fprintln(c.Out, page.Indent(page.Centered(clipVisible(strings.Join(words, theme.Paint("  ·  ", Dim)), page.Inner))))
 	fmt.Fprintln(c.Out)
 	homes := map[string]bool{}
 	for _, result := range results {
@@ -573,7 +573,7 @@ func (c *CLI) installSummary(results []InstallResult, where string) {
 			lead = where
 		}
 		line := theme.Trim(lead+" "+shortPath(home, c.Paths.Home)+"/", page.Inner)
-		fmt.Fprintln(c.Out, page.Centered(page.Quiet(line)))
+		fmt.Fprintln(c.Out, page.Indent(page.Centered(page.Quiet(line))))
 	}
 }
 
@@ -1167,7 +1167,7 @@ func (c *CLI) showRefresh(results []RefreshResult) {
 		words = append(words, theme.Paint(fmt.Sprintf("%d link%s repaired", repaired, plural(repaired)), Cyan))
 	}
 	fmt.Fprintln(c.Out)
-	fmt.Fprintln(c.Out, page.Centered(clipVisible(strings.Join(words, theme.Paint("  ·  ", Dim)), page.Inner)))
+	fmt.Fprintln(c.Out, page.Indent(page.Centered(clipVisible(strings.Join(words, theme.Paint("  ·  ", Dim)), page.Inner))))
 }
 
 func (c *CLI) unbind(args []string) (int, error) {

@@ -198,10 +198,14 @@ func drawViewport(output *os.File, lines []string, size viewport) {
 	_, _ = io.WriteString(output, "\x1b[2J\x1b[H"+strings.Join(lines, "\r\n"))
 }
 
+// MaxPageWidth is the widest a page grows; wider terminals center it.
+const MaxPageWidth = 80
+
 type Page struct {
-	theme Theme
-	Width int
-	Inner int
+	theme  Theme
+	Width  int
+	Inner  int
+	Margin int
 }
 
 func NewPage(theme Theme) Page {
@@ -214,7 +218,16 @@ func newPageWidth(theme Theme, width int) Page {
 
 func newPage(theme Theme, width int) Page {
 	width = max(width, 1)
-	return Page{theme: theme, Width: width, Inner: max(0, width-6)}
+	pageWidth := min(width, MaxPageWidth)
+	return Page{theme: theme, Width: pageWidth, Inner: max(0, pageWidth-6), Margin: (width - pageWidth) / 2}
+}
+
+// Indent shifts a finished page line right by the centering margin.
+func (p Page) Indent(line string) string {
+	if p.Margin == 0 || line == "" {
+		return line
+	}
+	return strings.Repeat(" ", p.Margin) + line
 }
 
 func (p Page) Bind(body []string, title, subtitle, folio string) []string {
@@ -228,6 +241,9 @@ func (p Page) Bind(body []string, title, subtitle, folio string) []string {
 		lines = append(lines, p.Line(line))
 	}
 	lines = append(lines, p.Blank(), p.border("╙", "┘", folio))
+	for index := range lines {
+		lines[index] = p.Indent(lines[index])
+	}
 	return lines
 }
 

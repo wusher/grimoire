@@ -113,70 +113,82 @@ Shows the help page. `-h` and `--help` are aliases.
 ```text
 $ grimoire --help
 
-╓──────────────────────────────────── ❦ ─────────────────────────────────────┐
-║                                                                            │
-║                              G R I M O I R E                               │
-║                    ✦ keeps agent resources in one book ✦                   │
-║                                                                            │
-║            ──────────────────────── ✦ ────────────────────────             │
-║                                                                            │
-║                        ⠀⠀⠀⠀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                        │
-║                        ⠀⣠⡾⠛⠛⠛⠛⠛⠛⠛⠛⠛⠻⠿⠿⠷⠶⠶⠶⠶⣶⡀⠀⠀⠀⠀⠀⠀                        │
-║                        ⢰⡿⠀⠀⠸⣷⠀⠀⠀⡀⠀⠀⠀⠀⠀⠀⠀⠀⢀⡀⠸⣧⠀⠀⠀⠀⠀⠀                        │
-║                        ⠸⣧⠀⠀⠀⢻⡆⠀⠀⢻⣦⡤⠀⠀⠀⠀⠀⣀⣾⡇⠀⢹⣇⠀⠀⠀⠀⠀                        │
-║                        ⠀⢿⡄⠀⠀⠈⣿⡀⠀⠀⠙⠿⣶⡤⠀⠀⢠⣾⠟⠁⠀⠀⢻⡆⠀⠀⠀⠀                        │
-║                        ⠀⠸⡇⠀⠀⠀⢹⣇⠀⠀⡀⠀⠀⠀⠀⠀⠀⠁⢀⠀⠀⡄⠈⢿⡄⠀⠀⠀                        │
-║                        ⠀⠀⢿⠀⠀⠀⠀⢿⡄⠀⢹⣷⣄⡀⣶⣦⡀⢀⣿⣆⣾⡇⠀⠘⣷⠀⠀⠀                        │
-║                        ⠀⠀⠘⡇⠀⠀⠀⠸⣷⠀⠀⢻⡿⣿⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠸⣆⠀⠀                        │
-║                        ⠀⠀⠀⣿⡀⠀⠀⠀⢻⡆⠀⠀⠀⠈⢻⣿⠃⠙⢿⡏⠈⠇⠀⠀⠀⢹⡄⠀                        │
-║                        ⠀⠀⠀⢸⣇⠀⠀⠀⠈⠉⠀⠀⠀⠀⠀⠁⠀⠀⠈⠀⠀⠀⠀⠀⠀⠈⣿⡀                        │
-║                        ⠀⠀⠀⠀⣿⣀⣴⠾⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠿⠿⠿⠷⠶⠶⠶⠾⠷                        │
-║                        ⠀⠀⠀⠀⢸⡿⠁⣴⣾⣿⣿⣿⣿⣿⣷⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⠶⠂⠀                        │
-║                        ⠀⠀⠀⠀⠀⠁⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⠀⠀⠀                        │
-║                        ⠀⠀⠀⠀⠀⠀⠈⠉⠉⠉⠉⠉⠉⠉⠙⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠀⠀⠀                        │
-║                                                                            │
-║   H O W   T O   S A Y   I T ────────────────────────────────────────────   │
-║                                                                            │
-║      grimoire <command> [arguments]                                        │
-║                                                                            │
-║   T H E   B O O K ──────────────────────────────────────────────────────   │
-║                                                                            │
-║      toc | list | ls       Opens the searchable catalog.                   │
-║                                                                            │
-║   T H E   S P E L L S ──────────────────────────────────────────────────   │
-║                                                                            │
-║      cast [RESOURCE]       Links one bound skill or hook. Without one,     │
-║                            opens the tree.                                 │
-║      banish [RESOURCE]     Removes one linked resource. Without one, opens │
-║                            the tree.                                       │
-║      volley                Links every skill and hook in the book.         │
-║      effigy [RESOURCE]     Zips one bound resource. Without one, opens a   │
-║                            picker.                                         │
-║                                                                            │
-║   T H E   B I N D I N G ────────────────────────────────────────────────   │
-║                                                                            │
-║      bind [SELECTOR...]    Adds and installs resources from this           │
-║                            repository. Alias: bond.                        │
-║      unbind [SELECTOR...]  Forgets bound resources. Without one, opens the │
-║                            tree. Alias: unbond.                            │
-║      index                 Lists bound repositories and familiar homes.   │
-║        --refresh           Refreshes now and repairs managed links.        │
-║      familiar [NAME]       Chooses Global, Claude, OpenCode, or Codex.     │
-║      config boring [true|false]                                            │
-║          Turns minimal, non-interactive output on or off.                  │
-║      hone                  Repairs the links you already installed.        │
-║        --dry-run           Shows the report. Changes nothing.              │
-║      help | -h | --help    Shows this page.                                │
-║                                                                            │
-║   W O R T H   K N O W I N G ────────────────────────────────────────────   │
-║                                                                            │
-║      Bind finds SKILL.md anywhere and HOOK.md below top-level hooks/.      │
-║      Full-screen views redraw after a terminal resize.                     │
-║      Pass names or paths to skip pickers in scripts.                       │
-║      Global uses ~/.agents/skills and ~/.agents/hooks by default.          │
-║      NO_COLOR=1 turns color off. GRIMOIRE_ICONS=0 turns icons off.         │
-║                                                                            │
-╙────────────────────── grimoire toc  ·  grimoire cast ──────────────────────┘
+╓───────────────────────────────────── ❦ ──────────────────────────────────────┐
+║                                                                              │
+║                               G R I M O I R E                                │
+║                    ✦ keeps agent resources in one book ✦                     │
+║                                                                              │
+║             ──────────────────────── ✦ ────────────────────────              │
+║                                                                              │
+║                         ⠀⠀⠀⠀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                         │
+║                         ⠀⣠⡾⠛⠛⠛⠛⠛⠛⠛⠛⠛⠻⠿⠿⠷⠶⠶⠶⠶⣶⡀⠀⠀⠀⠀⠀⠀                         │
+║                         ⢰⡿⠀⠀⠸⣷⠀⠀⠀⡀⠀⠀⠀⠀⠀⠀⠀⠀⢀⡀⠸⣧⠀⠀⠀⠀⠀⠀                         │
+║                         ⠸⣧⠀⠀⠀⢻⡆⠀⠀⢻⣦⡤⠀⠀⠀⠀⠀⣀⣾⡇⠀⢹⣇⠀⠀⠀⠀⠀                         │
+║                         ⠀⢿⡄⠀⠀⠈⣿⡀⠀⠀⠙⠿⣶⡤⠀⠀⢠⣾⠟⠁⠀⠀⢻⡆⠀⠀⠀⠀                         │
+║                         ⠀⠸⡇⠀⠀⠀⢹⣇⠀⠀⡀⠀⠀⠀⠀⠀⠀⠁⢀⠀⠀⡄⠈⢿⡄⠀⠀⠀                         │
+║                         ⠀⠀⢿⠀⠀⠀⠀⢿⡄⠀⢹⣷⣄⡀⣶⣦⡀⢀⣿⣆⣾⡇⠀⠘⣷⠀⠀⠀                         │
+║                         ⠀⠀⠘⡇⠀⠀⠀⠸⣷⠀⠀⢻⡿⣿⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠸⣆⠀⠀                         │
+║                         ⠀⠀⠀⣿⡀⠀⠀⠀⢻⡆⠀⠀⠀⠈⢻⣿⠃⠙⢿⡏⠈⠇⠀⠀⠀⢹⡄⠀                         │
+║                         ⠀⠀⠀⢸⣇⠀⠀⠀⠈⠉⠀⠀⠀⠀⠀⠁⠀⠀⠈⠀⠀⠀⠀⠀⠀⠈⣿⡀                         │
+║                         ⠀⠀⠀⠀⣿⣀⣴⠾⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠿⠿⠿⠷⠶⠶⠶⠾⠷                         │
+║                         ⠀⠀⠀⠀⢸⡿⠁⣴⣾⣿⣿⣿⣿⣿⣷⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⠶⠂⠀                         │
+║                         ⠀⠀⠀⠀⠀⠁⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⠀⠀⠀                         │
+║                         ⠀⠀⠀⠀⠀⠀⠈⠉⠉⠉⠉⠉⠉⠉⠙⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠀⠀⠀                         │
+║                                                                              │
+║   H O W   T O   S A Y   I T ──────────────────────────────────────────────   │
+║                                                                              │
+║                        grimoire <command> [arguments]                        │
+║                                                                              │
+║   T H E   B O O K ────────────────────────────────────────────────────────   │
+║                                                                              │
+║      toc | list | ls       Opens the searchable catalog.                     │
+║                                                                              │
+║   T H E   S P E L L S ────────────────────────────────────────────────────   │
+║                                                                              │
+║      cast [RESOURCE]       Links one bound skill or hook. Without a          │
+║                            selector, opens the tree.                         │
+║      banish [RESOURCE]     Removes one linked resource. Without a selector,  │
+║                            opens the tree.                                   │
+║      volley                Links every skill and hook in the book.           │
+║      effigy [RESOURCE]     Zips one bound skill or hook. Without a           │
+║                            selector, opens a picker.                         │
+║                                                                              │
+║   T H E   B I N D I N G ──────────────────────────────────────────────────   │
+║                                                                              │
+║      bind [SELECTOR...]    Adds and installs skills and hooks from this Git  │
+║                            repository. Alias: bond.                          │
+║      unbind [SELECTOR...]  Forgets bound skills. Hook selectors work too.    │
+║                            Without selectors, opens the tree. Alias:         │
+║                            unbond.                                           │
+║      --replace-legacy-root                                                   │
+║          Approves replacement of an old catalog-root link.                   │
+║      index                 Lists bound repositories and every familiar       │
+║                            home.                                             │
+║        --refresh           Refreshes now and repairs managed links.          │
+║      familiar [NAME]       Chooses Global, Claude, OpenCode, or Codex.       │
+║      config boring [true|false]                                              │
+║          Turns minimal, non-interactive output on or off.                    │
+║      hone                  Repairs the links you already installed.          │
+║        --dry-run           Shows the report. Changes nothing.                │
+║      help | -h | --help    Shows this page.                                  │
+║                                                                              │
+║   W O R T H   K N O W I N G ──────────────────────────────────────────────   │
+║                                                                              │
+║     ·  Bind finds SKILL.md recursively and HOOK.md only below the            │
+║        top-level hooks/ folder.                                              │
+║     ·  Use skill:NAME or hook:NAME when a bare name or path is ambiguous.    │
+║     ·  The old unbind [SKILL...] form remains valid; hooks use hook:NAME.    │
+║     ·  Hook links are storage only; Grimoire does not register or            │
+║        activate hooks.                                                       │
+║     ·  Refresh can change code used by separately activated hooks; review    │
+║        updates before refreshing.                                            │
+║     ·  Full-screen views redraw after a terminal resize.                     │
+║     ·  Pass names or paths to skip pickers in scripts.                       │
+║     ·  Global uses ~/.agents/skills and ~/.agents/hooks and is the           │
+║        default familiar.                                                     │
+║     ·  NO_COLOR=1 turns color off. GRIMOIRE_ICONS=0 turns icons off.         │
+║                                                                              │
+╙─────────────────────── grimoire toc  ·  grimoire cast ───────────────────────┘
 ```
 
 ### `grimoire bind [SELECTOR...]`
@@ -205,36 +217,36 @@ Add `--replace-legacy-root` to approve its replacement with managed skill links.
 ```text
 $ grimoire bind test-skill
 
-╓──────────────────────────────────── ❦ ─────────────────────────────────────┐
-║                                                                            │
-║                                  B I N D                                   │
-║                        ✦ the book takes your hand ✦                        │
-║                                                                            │
-║            ──────────────────────── ✦ ────────────────────────             │
-║                                                                            │
-║                ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡀⠀⠀⠀⠀                 │
-║                ⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀                 │
-║                ⠀⠀⢸⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣸⣧⠀⠀⠀⠀                 │
-║                ⠀⠀⠘⣿⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣴⣾⣿⣿⠀⠀⠀⠀                 │
-║                ⠀⠀⠀⢻⣿⣿⣶⣤⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⡀⣴⣿⣿⣿⣿⡿⠁⠀⠀⢰⠀                   │
-║                ⠀⠀⠀⠀⠻⣿⣿⣿⣿⣿⣦⣤⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣾⣿⣷⣿⣿⣿⣿⣿⠁⠀⠀⠀⢨⣇                   │
-║                ⣰⠀⠀⠀⠀⠉⢿⣿⣿⣿⣿⣾⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀⠀⢀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣇⠀⠀⠀⢀⣼⣿                 │
-║                ⢿⡄⠀⠀⠀⠀⠋⠉⠉⠙⠛⠿⠟⠻⠿⠿⠿⠿⠷⣤⣀⠀⠀⢀⠴⠟⠛⠛⠛⠋⠉⠁⠉⠁⠀⠀⠀⠀⠀⠀⣼⣿⣿                 │
-║                ⠘⣿⣶⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⡀⢰⣄⣿⣿⣿⡇                 │
-║                ⠀⠹⣿⣿⣧⣀⣀⢀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⣶⣿⣿⣸⣿⣿⣿⡷⠀                 │
-║                ⠀⠀⠉⣿⣿⣿⣿⢸⣿⣦⣦⣄⡀⠀⢠⣶⢰⣦⣶⣰⣆⣶⣰⣦⣄⢰⣴⡄⣴⠀⠀⣦⣷⣿⣿⣿⣿⣯⣿⣿⣿⠁⠀                 │
-║                ⠀⠀⠀⠸⢿⣿⣿⣿⣿⣿⣿⣿⣷⠀⣼⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣾⣿⣿⣿⡇⢸⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁⠀⠀                 │
-║                ⠀⠀⠀⠀⠀⠋⣿⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⡿⣿⠿⠀⠀⠀⠀                 │
-║                ⠀⠀⠀⠀⠀⠀⠉⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣸⣿⣿⣿⣿⡿⠇⠇⠀⠀⠀⠀⠀                 │
-║                ⠀⠀⠀⠀⠀⠀⠀⠈⢿⢹⠘⣿⣿⣿⣿⣿⣿⣿⡟⣿⣿⣿⣿⣿⣿⡟⢹⣿⣿⣿⣿⣿⣿⠹⠛⠁⠀⠀⠀⠀⠀⠀⠀                 │
-║                ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠈⠟⠏⢿⢿⢿⢧⠘⣿⢿⣿⡟⠿⡇⠸⣿⠿⢻⡟⠛⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                 │
-║                ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠘⠀⠀⠈⠈⠁⠀⠃⠀⠀⠀⠀⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                 │
-║                                                                            │
-║                the chosen resources now answer from the book               │
-║                   their source stays in this repository                    │
-║                  bind again here to add more resources                     │
-║                                                                            │
-╙───────────────────────── /tmp/opencode/test-repo ──────────────────────────┘
+╓───────────────────────────────────── ❦ ──────────────────────────────────────┐
+║                                                                              │
+║                                   B I N D                                    │
+║                         ✦ the book takes your hand ✦                         │
+║                                                                              │
+║             ──────────────────────── ✦ ────────────────────────              │
+║                                                                              │
+║                 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡀⠀⠀⠀⠀                  │
+║                 ⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀                  │
+║                 ⠀⠀⢸⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣸⣧⠀⠀⠀⠀                  │
+║                 ⠀⠀⠘⣿⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣴⣾⣿⣿⠀⠀⠀⠀                  │
+║                 ⠀⠀⠀⢻⣿⣿⣶⣤⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⡀⣴⣿⣿⣿⣿⡿⠁⠀⠀⢰⠀                    │
+║                 ⠀⠀⠀⠀⠻⣿⣿⣿⣿⣿⣦⣤⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣾⣿⣷⣿⣿⣿⣿⣿⠁⠀⠀⠀⢨⣇                    │
+║                 ⣰⠀⠀⠀⠀⠉⢿⣿⣿⣿⣿⣾⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀⠀⢀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣇⠀⠀⠀⢀⣼⣿                  │
+║                 ⢿⡄⠀⠀⠀⠀⠋⠉⠉⠙⠛⠿⠟⠻⠿⠿⠿⠿⠷⣤⣀⠀⠀⢀⠴⠟⠛⠛⠛⠋⠉⠁⠉⠁⠀⠀⠀⠀⠀⠀⣼⣿⣿                  │
+║                 ⠘⣿⣶⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⡀⢰⣄⣿⣿⣿⡇                  │
+║                 ⠀⠹⣿⣿⣧⣀⣀⢀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⣶⣿⣿⣸⣿⣿⣿⡷⠀                  │
+║                 ⠀⠀⠉⣿⣿⣿⣿⢸⣿⣦⣦⣄⡀⠀⢠⣶⢰⣦⣶⣰⣆⣶⣰⣦⣄⢰⣴⡄⣴⠀⠀⣦⣷⣿⣿⣿⣿⣯⣿⣿⣿⠁⠀                  │
+║                 ⠀⠀⠀⠸⢿⣿⣿⣿⣿⣿⣿⣿⣷⠀⣼⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣾⣿⣿⣿⡇⢸⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁⠀⠀                  │
+║                 ⠀⠀⠀⠀⠀⠋⣿⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⡿⣿⠿⠀⠀⠀⠀                  │
+║                 ⠀⠀⠀⠀⠀⠀⠉⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣸⣿⣿⣿⣿⡿⠇⠇⠀⠀⠀⠀⠀                  │
+║                 ⠀⠀⠀⠀⠀⠀⠀⠈⢿⢹⠘⣿⣿⣿⣿⣿⣿⣿⡟⣿⣿⣿⣿⣿⣿⡟⢹⣿⣿⣿⣿⣿⣿⠹⠛⠁⠀⠀⠀⠀⠀⠀⠀                  │
+║                 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠈⠟⠏⢿⢿⢿⢧⠘⣿⢿⣿⡟⠿⡇⠸⣿⠿⢻⡟⠛⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                  │
+║                 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠘⠀⠀⠈⠈⠁⠀⠃⠀⠀⠀⠀⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                  │
+║                                                                              │
+║                the chosen resources now answer from the book                 │
+║                    their source stays in this repository                     │
+║                    bind again here to add more resources                     │
+║                                                                              │
+╙────────────────────────── /tmp/opencode/test-repo ───────────────────────────┘
 
 /tmp/opencode/test-repo 1 skill bound
 test-skill installed
@@ -292,16 +304,29 @@ hooks point into that repository.
 ```text
 $ grimoire index
 
-╓──────────────────────────────────── ❦ ─────────────────────────────────────┐
-║                                                                            │
-║                                 I N D E X                                  │
-║                    ✦ repositories and familiar homes ✦                    │
-║                                                                            │
-║            ──────────────────────── ✦ ────────────────────────             │
-║                                                                            │
-║     I. /tmp/opencode/clone               · · · · · · · · · 1 skill bound   │
-║                                                                            │
-╙────────────────────────────── 1 repositories ──────────────────────────────┘
+╓───────────────────────────────────── ❦ ──────────────────────────────────────┐
+║                                                                              │
+║                                  I N D E X                                   │
+║                     ✦ repositories and familiar homes ✦                      │
+║                                                                              │
+║             ──────────────────────── ✦ ────────────────────────              │
+║                                                                              │
+║     I. /tmp/opencode/test-repo  · · · · · · · · · · · · · · · 1 skill bound  │
+║                                                                              │
+║   F A M I L I A R   H O M E S ────────────────────────────────────────────   │
+║                                                                              │
+║  Global · · · · · · · · · skills ~/.agents/skills  ·  hooks ~/.agents/hooks  │
+║      1 of 1 bound skill installed                                            │
+║      test-skill                                                              │
+║          ~/.agents/skills/test-skill -> /tmp/opencode/test-repo/test-skill   │
+║  Claude Code  · · · · · · skills ~/.claude/skills  ·  hooks ~/.claude/hooks  │
+║      0 of 1 bound skill installed                                            │
+║  OpenCo skills ~/.config/opencode/skills  ·  hooks ~/.config/opencode/hooks  │
+║      0 of 1 bound skill installed                                            │
+║  Codex  · · · · · · · · · · skills ~/.codex/skills  ·  hooks ~/.codex/hooks  │
+║      0 of 1 bound skill installed                                            │
+║                                                                              │
+╙─────────────────────── 1 repositories  ·  4 familiars ───────────────────────┘
 
 refresh repositories now? [y/N]
 
@@ -328,12 +353,12 @@ $ grimoire toc
 ║                                                                              │
 ║             ──────────────────────── ✦ ────────────────────────              │
 ║                                                                              │
-║     I. ❦ loose leaves                                      0 of 1 installed  │
+║     I. ❦ loose leaves                                      1 of 1 installed  │
 ║          ─────────────────────────────────────────────────────────────────   │
-║          test-skill     · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · not cast   │
+║          test-skill     · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · ✦  · installed  │
 ║            A sample skill for the README screenshot.                         │
 ║                                                                              │
-╙──────────────── 0 of 1 installed  ·  ❦  ·  familiar: claude ─────────────────┘
+╙──────────────── 1 of 1 installed  ·  ❦  ·  familiar: global ─────────────────┘
 ```
 
 ### `grimoire familiar [NAME]`
