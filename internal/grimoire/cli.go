@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type CLI struct {
@@ -283,7 +284,7 @@ func (c *CLI) toc(args []string) error {
 	}
 	if !c.Config.Boring && len(catalog.Skills) > 0 {
 		if input, output, ok := terminalFiles(c.In, c.Out); ok {
-			err := (CatalogBrowser{In: input, Out: output, Theme: c.theme(output), Familiar: c.Paths.Familiar, Paths: c.Paths}).Browse(catalog.Skills)
+			err := (CatalogBrowser{In: input, Out: output, Theme: c.theme(output), Familiar: c.Paths.Familiar, Paths: c.Paths, Upstream: c.upstreamLines(catalogRepositories(catalog.Skills))}).Browse(catalog.Skills)
 			c.warnCatalog(catalog)
 			return err
 		}
@@ -322,6 +323,9 @@ func (c *CLI) printTOC(catalog Catalog) {
 			}
 			fmt.Fprintln(c.Out, line)
 		}
+		for _, line := range c.upstreamLines(catalogRepositories(catalog.Skills)) {
+			fmt.Fprintln(c.Out, "upstream\t"+line[0]+"\t"+line[1])
+		}
 		return
 	}
 	theme := c.theme(c.Out)
@@ -336,6 +340,7 @@ func (c *CLI) printTOC(catalog Catalog) {
 		)
 	} else {
 		body, installed = tocSkillBody(page, theme, catalog.Skills, multipleSkillRepositories(catalog.Skills))
+		body = append(upstreamBody(page, theme, c.upstreamLines(catalogRepositories(catalog.Skills))), body...)
 	}
 	folio := "an empty book"
 	if len(catalog.Skills) > 0 {
@@ -1131,6 +1136,12 @@ func (c *CLI) index(args []string) (int, error) {
 }
 
 func (c *CLI) showIndex(repositories []BoundRepository) {
+	paths := make([]string, len(repositories))
+	for i, repository := range repositories {
+		paths[i] = repository.Path
+	}
+	c.maybeAutofetch(paths)
+	now := time.Now()
 	familiars := indexFamiliars(c.Paths, repositories)
 	if c.Config.Boring {
 		for _, repository := range repositories {
@@ -1151,6 +1162,9 @@ func (c *CLI) showIndex(repositories []BoundRepository) {
 					issues = append(issues, fmt.Sprintf("%d broken link%s", broken, plural(broken)))
 				}
 				status = strings.Join(issues, ", ")
+			}
+			if text := UpstreamStatus(repository.Path).Text(now); text != "" {
+				status += "\t" + text
 			}
 			c.writeResponsive(c.Out, "", Grey, shortPath(repository.Path, c.Paths.Home)+"\t"+status, Grey)
 		}
@@ -1196,6 +1210,9 @@ func (c *CLI) showIndex(repositories []BoundRepository) {
 				issues = append(issues, fmt.Sprintf("%d broken link%s", broken, plural(broken)))
 			}
 			status = theme.Tag("warn", Amber) + theme.Paint(strings.Join(issues, ", "), Amber)
+		}
+		if text := UpstreamStatus(repository.Path).Text(now); text != "" {
+			status += theme.Paint("  ·  "+text, Grey)
 		}
 		entry := theme.Paint(fmt.Sprintf("%5s", roman(index+1)+"."), Amber) + " " + theme.Paint(shortPath(repository.Path, c.Paths.Home), Violet)
 		body = append(body, page.Fill(entry, status, "· "))

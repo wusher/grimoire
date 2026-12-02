@@ -1,0 +1,163 @@
+package grimoire
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"time"
+)
+
+// autofetchInterval is the least time between automatic fetches of one repository.
+const autofetchInterval = 24 * time.Hour
+
+// autofetchTimeout bounds one automatic fetch so a dead remote cannot hang index or toc.
+const autofetchTimeout = 20 * time.Second
+
+// UpstreamState is the cached view of a repository's upstream. Computing it
+// never touches the network: it reads local refs and the FETCH_HEAD mtime.
+type UpstreamState struct {
+	Repo        string
+	HasUpstream bool
+	Behind      int
+	Fetched     time.Time // zero when the repository was never fetched
+}
+
+// UpstreamStatus reads the cached behind count and fetch age. Any failure
+// (not a repository, no upstream, missing ref) yields HasUpstream=false.
+func UpstreamStatus(repository string) UpstreamState {
+	state := UpstreamState{Repo: repository}
+	if info, err := os.Stat(repository); err != nil || !info.IsDir() {
+		return state
+	}
+	if _, err := gitOutput(repository, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
+		return state
+	}
+	count, err := gitOutput(repository, "rev-list", "--count", "HEAD..@{u}")
+	if err != nil {
+		return state
+	}
+	behind, err := strconv.Atoi(count)
+	if err != nil || behind < 0 {
+		return state
+	}
+	state.HasUpstream = true
+	state.Behind = behind
+	state.Fetched = fetchTime(repository)
+	return state
+}
+
+// fetchTime returns the FETCH_HEAD mtime, or the zero time when absent.
+func fetchTime(repository string) time.Time {
+	path, err := gitOutput(repository, "rev-parse", "--git-path", "FETCH_HEAD")
+	if err != nil || path == "" {
+		return time.Time{}
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(repository, path)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// Text renders "3 behind · fetched 2d ago"; empty when there is no upstream.
+func (s UpstreamState) Text(now time.Time) string {
+	if !s.HasUpstream {
+		return ""
+	}
+	behind := "up to date"
+	if s.Behind > 0 {
+		behind = fmt.Sprintf("%d behind", s.Behind)
+	}
+	if s.Fetched.IsZero() {
+		return behind + " · never fetched"
+	}
+	return behind + " · fetched " + fetchAge(now.Sub(s.Fetched))
+}
+
+func fetchAge(age time.Duration) string {
+	switch {
+	case age < time.Minute:
+		return "just now"
+	case age < time.Hour:
+		return fmt.Sprintf("%dm ago", int(age/time.Minute))
+	case age < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(age/time.Hour))
+	default:
+		return fmt.Sprintf("%dd ago", int(age/(24*time.Hour)))
+	}
+}
+
+// autofetchDue reports whether a repository may be fetched automatically now.
+func autofetchDue(state UpstreamState, now time.Time) bool {
+	return state.HasUpstream && (state.Fetched.IsZero() || now.Sub(state.Fetched) >= autofetchInterval)
+}
+
+// maybeAutofetch fetches stale repositories when the autofetch option is on.
+// It is the only network path outside an explicit refresh, and it does
+// nothing unless enabled. Failures are ignored; the cached state is shown.
+func (c *CLI) maybeAutofetch(repositories []string) {
+	if !c.Config.Autofetch {
+		return
+	}
+	now := time.Now()
+	for _, repository := range repositories {
+		if state := UpstreamStatus(repository); autofetchDue(state, now) {
+			ctx, cancel := context.WithTimeout(context.Background(), autofetchTimeout)
+			command := exec.CommandContext(ctx, "git", "-C", repository, "fetch", "--quiet")
+			command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+			if command.Run() != nil {
+				restoreFetchTime(repository, state.Fetched)
+			}
+			cancel()
+		}
+	}
+}
+
+// upstreamLines returns one "path\tstatus" pair per repository that has an upstream.
+func (c *CLI) upstreamLines(repositories []string) [][2]string {
+	c.maybeAutofetch(repositories)
+	now := time.Now()
+	lines := [][2]string{}
+	for _, repository := range repositories {
+		if text := UpstreamStatus(repository).Text(now); text != "" {
+			lines = append(lines, [2]string{shortPath(repository, c.Paths.Home), text})
+		}
+	}
+	return lines
+}
+
+func catalogRepositories(skills []Skill) []string {
+	seen := map[string]bool{}
+	list := []string{}
+	for _, skill := range skills {
+		if skill.Repository != "" && !seen[skill.Repository] {
+			seen[skill.Repository] = true
+			list = append(list, skill.Repository)
+		}
+	}
+	sort.Strings(list)
+	return list
+}
+
+// restoreFetchTime puts back the FETCH_HEAD mtime after a failed fetch, which
+// git truncates, so a failure never looks like a fresh fetch.
+func restoreFetchTime(repository string, when time.Time) {
+	if when.IsZero() {
+		return
+	}
+	path, err := gitOutput(repository, "rev-parse", "--git-path", "FETCH_HEAD")
+	if err != nil {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(repository, path)
+	}
+	_ = os.Chtimes(path, when, when)
+}

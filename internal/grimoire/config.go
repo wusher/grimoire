@@ -10,6 +10,8 @@ type Config struct {
 	Boring bool `json:"boring"`
 	// HookReview is nil (on) unless set; off skips update hook review.
 	HookReview *bool `json:"hookreview,omitempty"`
+	// Autofetch, off by default, lets index and toc fetch a stale upstream (at most daily).
+	Autofetch bool `json:"autofetch,omitempty"`
 }
 
 // ReviewHooks reports whether updates review active hooks; the default is on.
@@ -38,8 +40,8 @@ func (c *CLI) configure(args []string) (int, error) {
 		c.writeResponsive(c.Out, "", Grey, fmt.Sprintf("boring=%t", c.Config.Boring), Grey)
 		return 0, nil
 	}
-	if (args[0] != "boring" && args[0] != "hookreview") || len(args) > 2 {
-		return 1, fmt.Errorf("usage: grimoire config boring|hookreview [true|false]")
+	if (args[0] != "boring" && args[0] != "hookreview" && args[0] != "autofetch") || len(args) > 2 {
+		return 1, fmt.Errorf("usage: grimoire config boring|hookreview|autofetch [true|false]")
 	}
 	value := true
 	if len(args) == 2 {
@@ -57,9 +59,12 @@ func (c *CLI) configure(args []string) (int, error) {
 		}
 	}
 	updated := c.Config
-	if args[0] == "hookreview" {
+	switch args[0] {
+	case "hookreview":
 		updated.HookReview = &value
-	} else {
+	case "autofetch":
+		updated.Autofetch = value
+	default:
 		updated.Boring = value
 	}
 	unlock, err := lockBindings(c.Paths)

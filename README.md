@@ -497,6 +497,18 @@ $ grimoire config boring true
 boring=true
 ```
 
+### Upstream status in `index` and `toc`
+
+`grimoire index` and `grimoire toc` show each repository's cached upstream
+state, for example `3 behind · fetched 2d ago`. The behind count comes from
+the last fetch and the age from `FETCH_HEAD`, so neither command touches the
+network by default. A repository with no upstream shows nothing; one never
+fetched shows `never fetched`.
+
+`grimoire config autofetch true` lets `index` and `toc` fetch a repository
+whose last fetch is over a day old (at most once a day, 20 second limit, a
+failure is ignored). It is off by default.
+
 ### `grimoire cast [RESOURCE]`
 
 Links a bound skill or hook by name, repository path, or qualified selector.

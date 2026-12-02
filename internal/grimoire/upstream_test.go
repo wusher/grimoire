@@ -1,0 +1,163 @@
+package grimoire
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var upstreamSerial int
+
+func upstreamCommits(t *testing.T, f updateFixture, count int) {
+	t.Helper()
+	for i := 0; i < count; i++ {
+		upstreamSerial++
+		name := "extra" + string(rune('a'+upstreamSerial%26)) + string(rune('a'+upstreamSerial/26))
+		commitUpstream(t, f, name, func() { makeSkillIn(t, f.origin, "", name, "More") })
+	}
+}
+
+func gitFetchIn(t *testing.T, dir string) {
+	t.Helper()
+	if out, err := exec.Command("git", "-C", dir, "fetch", "--quiet").CombinedOutput(); err != nil {
+		t.Fatalf("fetch: %v %s", err, out)
+	}
+}
+
+func ageFetchHead(t *testing.T, dir string, age time.Duration) {
+	t.Helper()
+	path := filepath.Join(dir, ".git", "FETCH_HEAD")
+	when := time.Now().Add(-age)
+	if err := os.Chtimes(path, when, when); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runCLIWith(t *testing.T, paths Paths, config Config, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: config}
+	if code := cli.Run(context.Background(), args); code != 0 {
+		t.Fatalf("%v exit %d: %s", args, code, out.String())
+	}
+	return out.String()
+}
+
+func TestUpstreamStatusBehindCountAndFetchAge(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	if got := UpstreamStatus(f.clone).Text(time.Now()); got != "up to date · never fetched" {
+		t.Fatalf("fresh clone = %q", got)
+	}
+	upstreamCommits(t, f, 3)
+	gitFetchIn(t, f.clone)
+	ageFetchHead(t, f.clone, 2*24*time.Hour+time.Hour)
+	if got := UpstreamStatus(f.clone).Text(time.Now()); got != "3 behind · fetched 2d ago" {
+		t.Fatalf("status = %q", got)
+	}
+	for _, args := range [][]string{{"index"}, {"toc"}} {
+		if out := runCLIWith(t, paths, Config{Boring: true}, args...); !strings.Contains(out, "3 behind · fetched 2d ago") {
+			t.Fatalf("%v output missing status:\n%s", args, out)
+		}
+	}
+}
+
+func TestPlainIndexAndTocDoNotFetch(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	upstreamCommits(t, f, 1)
+	gitFetchIn(t, f.clone)
+	ageFetchHead(t, f.clone, 5*24*time.Hour)
+	stamp := func() time.Time { return fetchTime(f.clone) }
+	before := stamp()
+	upstreamCommits(t, f, 2) // new upstream commits the clone has not fetched
+	for _, args := range [][]string{{"index"}, {"toc"}} {
+		out := runCLIWith(t, paths, Config{Boring: true}, args...)
+		if !strings.Contains(out, "1 behind · fetched 5d ago") {
+			t.Fatalf("%v hit the network or misreported:\n%s", args, out)
+		}
+	}
+	if !stamp().Equal(before) {
+		t.Fatal("FETCH_HEAD changed without autofetch")
+	}
+}
+
+func TestAutofetchRunsOnlyWhenEnabledAndStale(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	gitFetchIn(t, f.clone)
+	ageFetchHead(t, f.clone, 3*24*time.Hour)
+	upstreamCommits(t, f, 2)
+	on := Config{Boring: true, Autofetch: true}
+	if out := runCLIWith(t, paths, on, "index"); !strings.Contains(out, "2 behind · fetched just now") {
+		t.Fatalf("stale autofetch missing:\n%s", out)
+	}
+	// Fetched within a day: a further upstream commit must not be fetched.
+	upstreamCommits(t, f, 1)
+	if out := runCLIWith(t, paths, on, "toc"); !strings.Contains(out, "2 behind · fetched just now") {
+		t.Fatalf("autofetch ran more than daily:\n%s", out)
+	}
+	ageFetchHead(t, f.clone, 25*time.Hour)
+	if out := runCLIWith(t, paths, on, "toc"); !strings.Contains(out, "3 behind · fetched just now") {
+		t.Fatalf("daily autofetch did not run after a day:\n%s", out)
+	}
+}
+
+func TestAutofetchDefaultsOffAndConfigTogglesIt(t *testing.T) {
+	paths := testPaths(t)
+	if (Config{}).Autofetch {
+		t.Fatal("autofetch must default off")
+	}
+	runCLIWith(t, paths, Config{Boring: true}, "config", "autofetch", "true")
+	cfg, err := configuredOptions(paths)
+	if err != nil || !cfg.Autofetch {
+		t.Fatalf("config = %+v, %v", cfg, err)
+	}
+	runCLIWith(t, paths, Config{Boring: true}, "config", "autofetch", "false")
+	if cfg, _ := configuredOptions(paths); cfg.Autofetch {
+		t.Fatal("autofetch not turned off")
+	}
+}
+
+func TestUpstreamStatusHandlesMissingRefsAndFetches(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	if got := UpstreamStatus(filepath.Join(paths.Home, "nowhere")).Text(time.Now()); got != "" {
+		t.Fatalf("missing folder = %q", got)
+	}
+	plain := filepath.Join(paths.Home, "plain")
+	initGit(t, plain)
+	makeSkillIn(t, plain, "", "solo", "Solo")
+	gitCommitAll(t, plain, "solo")
+	if got := UpstreamStatus(plain).Text(time.Now()); got != "" {
+		t.Fatalf("no upstream = %q", got)
+	}
+	// Remote vanishes: cached count survives, autofetch fails quietly.
+	gitFetchIn(t, f.clone)
+	ageFetchHead(t, f.clone, 3*24*time.Hour)
+	if err := os.RemoveAll(f.origin); err != nil {
+		t.Fatal(err)
+	}
+	out := runCLIWith(t, paths, Config{Boring: true, Autofetch: true}, "index")
+	if !strings.Contains(out, "up to date · fetched 3d ago") {
+		t.Fatalf("failed autofetch should keep cached state:\n%s", out)
+	}
+	if got := fetchAge(30 * time.Second); got != "just now" {
+		t.Fatal(got)
+	}
+	if got := fetchAge(5*time.Hour + time.Minute); got != "5h ago" {
+		t.Fatal(got)
+	}
+	if got := fetchAge(7 * time.Minute); got != "7m ago" {
+		t.Fatal(got)
+	}
+}

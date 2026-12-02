@@ -18,6 +18,8 @@ type CatalogBrowser struct {
 	Theme    Theme
 	Familiar string
 	Paths    Paths
+	// Upstream holds precomputed "path, status" lines shown above the chapters.
+	Upstream [][2]string
 }
 
 // Browse shows the book page in a searchable, full-screen view.
@@ -185,6 +187,9 @@ func (b CatalogBrowser) frameAt(skills []Skill, query string, scroll, cursor, co
 		selected = found[min(cursor, len(found)-1)].identity()
 	}
 	content, _, starts := tocSkillBodyAt(page, theme, found, multipleRepositories, selected)
+	if strings.TrimSpace(query) == "" && len(found) > 0 {
+		content = append(upstreamBody(page, theme, b.Upstream), content...)
+	}
 	if len(found) == 0 {
 		content = []string{
 			"",
@@ -279,4 +284,16 @@ func terminalFiles(input io.Reader, output io.Writer) (*os.File, *os.File, bool)
 		return nil, nil, false
 	}
 	return in, out, term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd()))
+}
+
+// upstreamBody lists each repository's cached behind count and fetch age.
+func upstreamBody(page Page, theme Theme, lines [][2]string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	body := []string{}
+	for _, line := range lines {
+		body = append(body, page.Fill(theme.Paint(line[0], Violet), theme.Paint(line[1], Grey), "· "))
+	}
+	return append(body, "")
 }
