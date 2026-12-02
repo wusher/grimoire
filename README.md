@@ -345,8 +345,11 @@ leaving worktrees, links and bindings untouched. `index --refresh` remains.
 ### `grimoire index [--refresh]`
 
 Lists every bound repository and every familiar's `skills/` and `hooks/` homes.
-For each familiar, it shows how many bound resources are installed, reports
-blocked destinations, and lists verified installed links. It also reports
+For each familiar, it shows how many bound skills are installed, reports
+blocked destinations, and lists verified skill links. Hooks are listed in two
+separate groups: **active hooks** (registered in Claude's `settings.json`, with
+event, matcher and command) and **linked hooks** (storage links only; never
+called installed). It also reports
 missing resources or broken catalog
 links. In a terminal, `index` asks if you want to refresh. `--refresh` starts the
 refresh without the question.
@@ -435,6 +438,11 @@ Opens a searchable catalog. Search terms must match a name, group, or individual
 description word. Dense fuzzy matches and one-character typos are accepted;
 sparse matches across a long description are not. The command prints the
 catalog when piped. `list` and `ls` are aliases.
+
+Hooks have their own final chapter. Each hook shows its event, matcher and
+command, plus a state: **active** (registered in Claude's `settings.json`),
+**linked** (storage link only) or **not cast**. Only skills are called
+*installed*. Source and link paths are shown as before.
 
 ```text
 $ grimoire toc
