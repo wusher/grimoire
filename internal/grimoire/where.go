@@ -48,7 +48,7 @@ func (c *CLI) whereFamiliar(raw string) error {
 	}
 	for _, familiar := range familiarMetadata {
 		if familiar.name == name {
-			c.kv("familiar="+name, "skills="+familiar.resourceHome(c.Paths, SkillKind), "hooks="+familiar.resourceHome(c.Paths, HookKind), fmt.Sprintf("active=%t", c.Paths.Familiar == name))
+			c.kv("familiar="+name, "skills="+familiar.resourceHome(c.Paths, SkillKind), "hooks="+familiar.resourceHome(c.Paths, HookKind), "hook_activation="+hookActivationLabel(name), fmt.Sprintf("active=%t", c.Paths.Familiar == name))
 		}
 	}
 	return nil
@@ -68,7 +68,7 @@ func (c *CLI) whereOverview() error {
 		}
 	}
 	for _, familiar := range familiarMetadata {
-		c.kv("familiar="+familiar.name, "skills="+familiar.resourceHome(p, SkillKind), "hooks="+familiar.resourceHome(p, HookKind), fmt.Sprintf("active=%t", p.Familiar == familiar.name))
+		c.kv("familiar="+familiar.name, "skills="+familiar.resourceHome(p, SkillKind), "hooks="+familiar.resourceHome(p, HookKind), "hook_activation="+hookActivationLabel(familiar.name), fmt.Sprintf("active=%t", p.Familiar == familiar.name))
 	}
 	repositories, err := BoundRepositories(p)
 	if err != nil {
@@ -117,7 +117,11 @@ func whereResourceLines(paths Paths, skill Skill) [][]string {
 	for _, familiar := range familiarMetadata {
 		link := filepath.Join(familiar.resourceHome(paths, skill.Kind), skill.Name)
 		if verifyInstalledLink(link, skill.Dir) == linkVerified {
-			lines = append(lines, []string{"familiar=" + familiar.name, "installed=" + link})
+			installedLine := []string{"familiar=" + familiar.name, "installed=" + link}
+			if skill.Kind == HookKind {
+				installedLine = append(installedLine, "hook_activation="+hookActivationLabel(familiar.name))
+			}
+			lines = append(lines, installedLine)
 		} else {
 			lines = append(lines, []string{"familiar=" + familiar.name, "installed=not installed"})
 		}

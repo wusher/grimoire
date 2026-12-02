@@ -440,3 +440,34 @@ var fullFamiliarCat = []string{
 	`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠦⠺⠛⠛⠁⠀⠁⠀⠀⠀⠀⠀⠀⠸⣿⣿⣿⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 	`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠙⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 }
+
+// hookActivationFamiliar is the only familiar whose hooks Grimoire can register.
+// Claude Code reads hooks from settings.json, which cast edits after
+// confirmation. OpenCode loads JavaScript/TypeScript plugins, not command hooks
+// from a hooks/ folder. Codex reads hooks.json or [hooks] in config.toml, not a
+// ~/.codex/hooks folder. The global location is no agent at all. Their hook
+// links are storage only.
+const hookActivationFamiliar = "claude"
+
+// hookStorageOnly reports whether hooks linked for the familiar are never activated.
+func hookStorageOnly(familiar string) bool {
+	return familiar != "" && familiar != hookActivationFamiliar
+}
+
+// hookStorageNote explains, for a familiar, why linked hooks are not active.
+func hookStorageNote(familiar string) string {
+	for _, definition := range familiarMetadata {
+		if definition.name == familiar {
+			return definition.label + " has no Grimoire hook activation; links are storage only"
+		}
+	}
+	return "links are storage only"
+}
+
+// hookActivationLabel is the README/where wording for a familiar's hook folder.
+func hookActivationLabel(familiar string) string {
+	if hookStorageOnly(familiar) {
+		return "storage-only"
+	}
+	return "activated"
+}

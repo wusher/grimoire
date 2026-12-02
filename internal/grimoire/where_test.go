@@ -64,7 +64,7 @@ func TestWhereResourceReportsSourceCatalogAndInstalledLinksFromAnyCwd(t *testing
 func TestWhereFamiliarPrintsBothHomes(t *testing.T) {
 	paths := testPaths(t)
 	code, body := runWhere(t, paths, "familiar", "claude")
-	want := "familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\tactive=true\n"
+	want := "familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\thook_activation=activated\tactive=true\n"
 	if code != 0 || body != want {
 		t.Fatalf("where familiar claude = %d: %q, want %q", code, body, want)
 	}
@@ -89,7 +89,7 @@ func TestWhereOverviewListsConfigHomesAndEnvOverrides(t *testing.T) {
 		"catalog_skills=" + filepath.Join(paths.ConfigHome, "skills") + "\n",
 		"catalog_hooks=" + filepath.Join(paths.ConfigHome, "hooks") + "\n",
 		"env=GRIMOIRE_CLAUDE_HOME\tvalue=" + paths.ClaudeHome + "\n",
-		"familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\tactive=true\n",
+		"familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\thook_activation=activated\tactive=true\n",
 		"familiar=global\t",
 	} {
 		if !strings.Contains(body, want) {

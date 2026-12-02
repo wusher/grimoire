@@ -186,9 +186,13 @@ func (b CatalogBrowser) frameAt(skills []Skill, query string, scroll, cursor, co
 	if cursor >= 0 && len(found) > 0 {
 		selected = found[min(cursor, len(found)-1)].identity()
 	}
-	content, _, starts := tocSkillBodyAt(page, theme, found, multipleRepositories, selected)
+	content, _, starts := tocSkillBodyFor(b.Familiar, page, theme, found, multipleRepositories, selected)
 	if strings.TrimSpace(query) == "" && len(found) > 0 {
-		content = append(upstreamBody(page, theme, b.Upstream), content...)
+		prefix := upstreamBody(page, theme, b.Upstream)
+		content = append(prefix, content...)
+		for key := range starts {
+			starts[key] += len(prefix)
+		}
 	}
 	if len(found) == 0 {
 		content = []string{

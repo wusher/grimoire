@@ -14,10 +14,28 @@ below `hooks/` are supported. Grimoire only manages selections and symlinks.
 `HOOK.md` and each familiar's `hooks/` folder are **Grimoire storage
 conventions**, not a portable agent hook standard. Beyond requiring a regular
 `HOOK.md` marker and checking the optional frontmatter below, Grimoire does not
-validate hook contents or compatibility, register hooks, activate hooks, or
-execute hooks. If you separately activate a
+validate hook contents or compatibility or execute hooks. Only the `claude`
+familiar can activate a hook (see the table). If you separately activate a
 linked hook through an agent or another tool, that hook can execute arbitrary
 code with that tool's permissions. Review hook source before activating it.
+
+### Hook activation by familiar
+
+Checked against the current agent documentation (December 2026). Only Claude
+Code reads hooks from a place Grimoire can register. For every other familiar,
+`cast hook:NAME` creates a link and nothing more.
+
+| Familiar | Hook location | Status | Why |
+| --- | --- | --- | --- |
+| `claude` | `~/.claude/hooks`, registered in `~/.claude/settings.json` | **activated** | `cast` asks first, then writes one `hooks.<Event>[]` group. |
+| `global` (default) | `~/.agents/hooks` | **storage only** | No agent reads this folder. Never activated. |
+| `opencode` | `~/.config/opencode/hooks` | **storage only** | OpenCode loads JS/TS [plugins](https://opencode.ai/docs/plugins) from `plugins/`, not command hooks from a `hooks/` folder. |
+| `codex` | `~/.codex/hooks` | **storage only** | Codex reads [`hooks.json` or `[hooks]` in `config.toml`](https://developers.openai.com/codex/hooks) and requires trust review, not a `hooks/` folder. |
+
+For a storage-only familiar, `grimoire toc`, `grimoire where` and
+`grimoire cast` say "storage only", never call the hook installed or active, and
+never edit any agent configuration. Move a link into an agent's real hook
+configuration yourself if you want it to run.
 
 ### HOOK.md frontmatter
 
@@ -237,8 +255,8 @@ $ grimoire --help
 ║        top-level hooks/ folder.                                              │
 ║     ·  Use skill:NAME or hook:NAME when a bare name or path is ambiguous.    │
 ║     ·  The old unbind [SKILL...] form remains valid; hooks use hook:NAME.    │
-║     ·  Hook links are storage only; Grimoire does not register or            │
-║        activate hooks.                                                       │
+║     ·  Only Claude hooks can be activated (cast asks first). Global,         │
+║        OpenCode and Codex hook links are storage only.                       │
 ║     ·  Refresh can change code used by separately activated hooks; review    │
 ║        updates before refreshing.                                            │
 ║     ·  Full-screen views redraw after a terminal resize.                     │
@@ -452,8 +470,10 @@ catalog when piped. `list` and `ls` are aliases.
 
 Hooks have their own final chapter. Each hook shows its event, matcher and
 command, plus a state: **active** (registered in Claude's `settings.json`),
-**linked** (storage link only) or **not cast**. Only skills are called
-*installed*. Source and link paths are shown as before.
+**linked** (storage link only) or **not cast**. Under `global`, `opencode` or
+`codex`, a hook can never be active: the chapter reads "storage only" and each
+hook carries an `activation` line (`activation=storage-only` in boring output).
+Only skills are called *installed*. Source and link paths are shown as before.
 
 ```text
 $ grimoire toc
@@ -512,8 +532,11 @@ failure is ignored). It is off by default.
 ### `grimoire cast [RESOURCE]`
 
 Links a bound skill or hook by name, repository path, or qualified selector.
-Without one, opens a picker. Hook links are storage only and do not activate
-hooks.
+Without one, opens a picker. With the `claude` familiar a hook that declares
+`event` and `command` is activated after confirmation. Under `global`,
+`opencode` and `codex` a hook link is storage only: cast reports
+"linked (storage only; not activated ...)", never "installed", and changes no
+agent configuration.
 
 ```text
 $ grimoire cast test-skill
