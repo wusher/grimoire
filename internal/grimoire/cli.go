@@ -175,7 +175,7 @@ func (c *CLI) help(out io.Writer) {
 		"Bind finds SKILL.md recursively and HOOK.md only below the top-level hooks/ folder.",
 		"Use skill:NAME or hook:NAME when a bare name or path is ambiguous.",
 		"The old unbind [SKILL...] form remains valid; hooks use hook:NAME.",
-		"Hook links are storage only; Grimoire does not register or activate hooks.",
+		"Only Claude hooks can be activated (cast asks first). Global, OpenCode and Codex hook links are storage only.",
 		"Refresh can change code used by separately activated hooks; review updates before refreshing.",
 		"Full-screen views redraw after a terminal resize.",
 		"Pass names or paths to skip pickers in scripts.",
@@ -319,6 +319,7 @@ func (c *CLI) printTOC(catalog Catalog) {
 			line := resourceDisplayName(skill) + "\t" + status + "\tsource=" + skill.Dir + "\tlink=" + link
 			if skill.Kind == HookKind {
 				line += "\t" + strings.Join(hookFields(skill), "\t")
+				line += "\tactivation=" + hookActivationLabel(c.Paths.Familiar)
 			}
 			fmt.Fprintln(c.Out, line)
 		}
@@ -335,7 +336,7 @@ func (c *CLI) printTOC(catalog Catalog) {
 			page.Centered(theme.Paint("add them with: grimoire bind", Dim)),
 		)
 	} else {
-		body, installed = tocSkillBody(page, theme, catalog.Skills, multipleSkillRepositories(catalog.Skills))
+		body, installed, _ = tocSkillBodyFor(c.Paths.Familiar, page, theme, catalog.Skills, multipleSkillRepositories(catalog.Skills), "")
 	}
 	folio := "an empty book"
 	if len(catalog.Skills) > 0 {
@@ -394,6 +395,12 @@ func tocSkillBody(page Page, theme Theme, skills []Skill, multipleRepositories b
 // tocSkillBodyAt also marks the selected entry (by identity) and reports the
 // first line of every entry so a viewport can follow the selection.
 func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories bool, selected string) ([]string, int, map[string]int) {
+	return tocSkillBodyFor("", page, theme, skills, multipleRepositories, selected)
+}
+
+// tocSkillBodyFor also states, for a familiar that cannot activate hooks, that
+// its linked hooks are storage only.
+func tocSkillBodyFor(familiar string, page Page, theme Theme, skills []Skill, multipleRepositories bool, selected string) ([]string, int, map[string]int) {
 	body := []string{}
 	starts := map[string]int{}
 	installed := 0
@@ -419,6 +426,9 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 		if hookChapter {
 			_, active, linked := hookCounts(group.skills)
 			note = fmt.Sprintf("%d active · %d linked of %d", active, linked, len(group.skills))
+			if hookStorageOnly(familiar) {
+				note = fmt.Sprintf("%d linked of %d · storage only", linked, len(group.skills))
+			}
 		} else {
 			groupInstalled := 0
 			for _, skill := range group.skills {
@@ -459,6 +469,9 @@ func tocSkillBodyAt(page Page, theme Theme, skills []Skill, multipleRepositories
 			if skill.Kind == HookKind {
 				for _, line := range tocHookLines(skill) {
 					body = append(body, page.PathLine(line.label, line.path))
+				}
+				if hookStorageOnly(familiar) {
+					body = append(body, page.PathLine("activation", "storage only · "+hookStorageNote(familiar)))
 				}
 			}
 		}
@@ -782,7 +795,16 @@ func (c *CLI) writeInstallResult(result InstallResult) {
 	if c.Config.Boring {
 		icon = ""
 	}
-	c.writeResponsive(c.Out, icon, color, resourceDisplayName(result.Skill)+" "+result.Message, color)
+	message := result.Message
+	if result.Skill.Kind == HookKind && hookStorageOnly(c.Paths.Familiar) {
+		switch result.Status {
+		case Installed:
+			message = "linked (storage only; not activated: " + hookStorageNote(c.Paths.Familiar) + ")"
+		case AlreadyStatus:
+			message += " (storage only; not activated)"
+		}
+	}
+	c.writeResponsive(c.Out, icon, color, resourceDisplayName(result.Skill)+" "+message, color)
 	for _, change := range result.Changes {
 		c.writePathChange(c.Out, change)
 	}
