@@ -1049,6 +1049,7 @@ func (c *CLI) index(args []string) (int, error) {
 		}
 	}
 	c.showRefresh(results)
+	c.offerResourceChanges(results)
 	if failed {
 		return 1, nil
 	}
@@ -1247,6 +1248,9 @@ func (c *CLI) showRefresh(results []RefreshResult) {
 			for _, resource := range result.Resources {
 				c.writeResponsive(c.Out, "", Grey, resourceSummary(resource), Grey)
 			}
+			for _, line := range discoveryLines(result, c.Paths.Home) {
+				c.writeResponsive(c.Out, "", Grey, line, Grey)
+			}
 			for _, change := range result.Changes {
 				label := change.Action
 				if change.Name != "" {
@@ -1284,6 +1288,15 @@ func (c *CLI) showRefresh(results []RefreshResult) {
 		for _, resource := range result.Resources {
 			resourceColor := resource.color()
 			c.writeResponsive(c.Out, "wrench", resourceColor, resourceSummary(resource), resourceColor)
+		}
+		for _, resource := range result.New {
+			c.writeResponsive(c.Out, "plus", Green, "new: "+resource.Display(), Green)
+		}
+		for _, resource := range result.Removed {
+			c.writeResponsive(c.Out, "cross", Amber, "removed: "+resource.Display()+" (still bound)", Amber)
+		}
+		for _, line := range discoveryHints(result, c.Paths.Home) {
+			c.writeResponsive(c.Out, "", Grey, line, Grey)
 		}
 		for _, change := range result.Changes {
 			changeColor := Cyan

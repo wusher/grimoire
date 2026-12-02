@@ -1,8 +1,10 @@
 package grimoire
 
 import (
+	"bufio"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -45,12 +47,113 @@ func describeUpdate(result *RefreshResult, repository BoundRepository, before, a
 	if count, err := gitOutput(repository.Path, "rev-list", "--count", before+".."+after); err == nil {
 		result.Commits, _ = strconv.Atoi(count)
 	}
+	result.New, result.Removed = resourceMembership(repository, before, after)
 	output, err := gitOutput(repository.Path, "-c", "core.quotepath=false", "diff", "--name-only", "-z", "--no-renames", before, after, "--")
 	if err != nil || output == "" {
 		return
 	}
 	files := strings.Split(strings.TrimRight(output, "\x00"), "\x00")
 	result.Resources = changedResources(repository, before, after, files)
+}
+
+// DiscoveredResource is a skill or hook an update added or removed.
+type DiscoveredResource struct {
+	Name string // skill path, or hook name without the hooks/ folder
+	Hook bool
+	Rel  string // repository-relative folder, the form a binding stores
+}
+
+// Display is the selector a user can pass to bind or unbind.
+func (r DiscoveredResource) Display() string {
+	if r.Hook {
+		return "hook:" + r.Name
+	}
+	return r.Name
+}
+
+func (r DiscoveredResource) kind() ResourceKind {
+	if r.Hook {
+		return HookKind
+	}
+	return SkillKind
+}
+
+// resourceSet lists every skill and hook folder in a revision, keyed by kind
+// and repository-relative path.
+func resourceSet(repository, revision string) (map[string]DiscoveredResource, error) {
+	output, err := gitOutput(repository, "-c", "core.quotepath=false", "ls-tree", "-r", "-z", "--name-only", revision)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]DiscoveredResource{}
+	if output == "" {
+		return found, nil
+	}
+	for _, file := range strings.Split(strings.Trim(output, "\x00"), "\x00") {
+		dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(file)))
+		switch filepath.Base(file) {
+		case SkillKind.Marker():
+			if dir != "." && safeRelative(dir) {
+				found["skill\x00"+dir] = DiscoveredResource{Name: dir, Rel: dir}
+			}
+		case HookKind.Marker():
+			if clean, err := validateHookRelative(dir); err == nil {
+				found["hook\x00"+clean] = DiscoveredResource{Name: strings.TrimPrefix(clean, "hooks/"), Hook: true, Rel: clean}
+			}
+		}
+	}
+	return found, nil
+}
+
+// resourceMembership compares two revisions against an explicit binding. New
+// resources are unbound ones the update added; removed ones were bound and are
+// gone. A binding of the whole repository has nothing unbound, and a rename
+// that repair follows is neither.
+func resourceMembership(repository BoundRepository, before, after string) ([]DiscoveredResource, []DiscoveredResource) {
+	if len(repository.Skills)+len(repository.Hooks) == 0 {
+		return nil, nil
+	}
+	oldSet, oldErr := resourceSet(repository.Path, before)
+	newSet, newErr := resourceSet(repository.Path, after)
+	if oldErr != nil || newErr != nil {
+		return nil, nil
+	}
+	renamedTo := map[string]bool{}
+	renamedFrom := map[string]bool{}
+	for from, to := range skillRenames(repository.Path, before, after) {
+		if rel, hook := strings.CutPrefix(from, "hook:"); hook {
+			renamedFrom["hook\x00"+rel] = true
+			renamedTo["hook\x00"+to] = true
+		} else {
+			renamedFrom["skill\x00"+rel] = true
+			renamedTo["skill\x00"+to] = true
+		}
+	}
+	bound := map[string]bool{}
+	for _, rel := range repository.Skills {
+		bound["skill\x00"+filepath.ToSlash(rel)] = true
+	}
+	for _, rel := range repository.Hooks {
+		bound["hook\x00"+filepath.ToSlash(rel)] = true
+	}
+	var added, removed []DiscoveredResource
+	for key, resource := range newSet {
+		if _, existed := oldSet[key]; !existed && !bound[key] && !renamedTo[key] {
+			added = append(added, resource)
+		}
+	}
+	for key, resource := range oldSet {
+		if _, stays := newSet[key]; !stays && bound[key] && !renamedFrom[key] {
+			removed = append(removed, resource)
+		}
+	}
+	sortDiscovered(added)
+	sortDiscovered(removed)
+	return added, removed
+}
+
+func sortDiscovered(list []DiscoveredResource) {
+	sort.Slice(list, func(i, j int) bool { return list[i].Display() < list[j].Display() })
 }
 
 func changedResources(repository BoundRepository, before, after string, files []string) []ChangedResource {
@@ -196,6 +299,9 @@ func (c *CLI) update(args []string) (int, error) {
 		}
 	}
 	c.showRefresh(results)
+	if !check {
+		c.offerResourceChanges(results)
+	}
 	if failed {
 		return 1, nil
 	}
@@ -224,4 +330,148 @@ func (r ChangedResource) color() Color {
 		return Red
 	}
 	return Cyan
+}
+
+// discoveryLines is the plain report of new and removed resources: one line
+// each, then a command hint for binding or unbinding them by hand.
+func discoveryLines(result RefreshResult, home string) []string {
+	var lines []string
+	for _, resource := range result.New {
+		lines = append(lines, "new: "+resource.Display())
+	}
+	for _, resource := range result.Removed {
+		lines = append(lines, "removed: "+resource.Display()+" (still bound)")
+	}
+	return append(lines, discoveryHints(result, home)...)
+}
+
+// discoveryHints names the commands that act on the report. Binding runs in
+// the repository folder; unbinding works from anywhere.
+func discoveryHints(result RefreshResult, home string) []string {
+	var hints []string
+	if len(result.New) > 0 {
+		hints = append(hints, "to bind: cd "+quoteArg(shortPath(result.Repo, home))+" && grimoire bind "+selectorArgs(result.New))
+	}
+	if len(result.Removed) > 0 {
+		hints = append(hints, "to unbind: grimoire unbind "+selectorArgs(result.Removed))
+	}
+	return hints
+}
+
+func selectorArgs(list []DiscoveredResource) string {
+	args := make([]string, 0, len(list))
+	for _, resource := range list {
+		args = append(args, quoteArg(resource.Display()))
+	}
+	return strings.Join(args, " ")
+}
+
+// quoteArg leaves plain words alone and single-quotes anything a shell would
+// split or expand.
+func quoteArg(value string) string {
+	if value != "" && strings.Trim(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./:~=@+,") == "" {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// offerResourceChanges asks, one repository at a time, whether to bind new
+// resources or unbind removed ones. It only runs on a terminal outside boring
+// mode, answers default to no, and nothing changes without a picked resource.
+func (c *CLI) offerResourceChanges(results []RefreshResult) {
+	if c.Config.Boring {
+		return
+	}
+	if _, _, ok := terminalFiles(c.In, c.Out); !ok {
+		return
+	}
+	for _, result := range results {
+		if len(result.New) > 0 && c.confirm("bind new resources from "+shortPath(result.Repo, c.Paths.Home)+"? [y/N]") {
+			c.bindDiscovered(result)
+		}
+		if len(result.Removed) > 0 && c.confirm("unbind removed resources from "+shortPath(result.Repo, c.Paths.Home)+"? [y/N]") {
+			c.unbindRemoved(result)
+		}
+	}
+}
+
+func (c *CLI) confirm(question string) bool {
+	input, output, ok := terminalFiles(c.In, c.Out)
+	if !ok {
+		return false
+	}
+	c.writeResponsive(output, "", Grey, question, Violet)
+	scanner := bufio.NewScanner(input)
+	if !scanner.Scan() {
+		return false
+	}
+	answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+	return answer == "y" || answer == "yes"
+}
+
+func (c *CLI) bindDiscovered(result RefreshResult) {
+	_, discovered, err := DiscoverRepositoryResources(c.Paths, result.Repo)
+	if err != nil {
+		c.writeResponsive(c.Err, "cross", Red, err.Error(), Red)
+		return
+	}
+	wanted := map[string]bool{}
+	for _, resource := range result.New {
+		wanted[resource.kind().Name()+"\x00"+filepath.Clean(filepath.Join(result.Repo, filepath.FromSlash(resource.Rel)))] = true
+	}
+	var offered []Skill
+	for _, skill := range discovered {
+		if wanted[skill.identity()] {
+			offered = append(offered, skill)
+		}
+	}
+	if len(offered) == 0 {
+		return
+	}
+	chosen, err := c.chooseSkills(nil, offered, "new", "bind")
+	if err != nil {
+		c.writeResponsive(c.Err, "cross", Red, err.Error(), Red)
+		return
+	}
+	if len(chosen) == 0 {
+		c.note("nothing picked")
+		return
+	}
+	bound := BindSkills(c.Paths, result.Repo, chosen)
+	if code, _ := c.showBindingResults("bind", "the book takes your hand", []BindResult{bound}, !bound.OK()); code != 0 || !bound.OK() {
+		return
+	}
+	_, _ = c.installResources(chosen, false)
+}
+
+func (c *CLI) unbindRemoved(result RefreshResult) {
+	bound, err := BoundSkills(c.Paths)
+	if err != nil {
+		c.writeResponsive(c.Err, "cross", Red, err.Error(), Red)
+		return
+	}
+	wanted := map[string]bool{}
+	for _, resource := range result.Removed {
+		wanted[resource.kind().Name()+"\x00"+filepath.Clean(filepath.Join(result.Repo, filepath.FromSlash(resource.Rel)))] = true
+	}
+	var offered []Skill
+	for _, skill := range bound {
+		if wanted[skill.identity()] {
+			offered = append(offered, skill)
+		}
+	}
+	if len(offered) == 0 {
+		return
+	}
+	chosen, err := c.chooseSkills(nil, offered, "removed", "unbind")
+	if err != nil {
+		c.writeResponsive(c.Err, "cross", Red, err.Error(), Red)
+		return
+	}
+	if len(chosen) == 0 {
+		c.note("nothing picked")
+		return
+	}
+	unbound := UnbindSkills(c.Paths, chosen)
+	_, _ = c.showBindingResults("unbind", "the book lets go", []BindResult{unbound}, !unbound.OK())
 }

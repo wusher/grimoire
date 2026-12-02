@@ -342,6 +342,17 @@ updates every bound repository; a resource name or repository name/path updates
 only that repository. `--check` fetches only and reports what would change,
 leaving worktrees, links and bindings untouched. `index --refresh` remains.
 
+After a pull (`update` or `index --refresh`) Grimoire also compares the old and
+new trees against each repository's explicit selection. A skill or hook the pull
+added that you have not bound prints as `new: NAME` (hooks as `new: hook:NAME`).
+A bound one the pull deleted prints as `removed: NAME (still bound)`. Renames
+that link repair follows are not reported. Boring mode prints a hint such as
+`to bind: cd REPO && grimoire bind NAME` or `to unbind: grimoire unbind NAME`.
+In a terminal outside boring mode, Grimoire offers a picker to bind the new
+resources and one to unbind the removed ones; each question defaults to no.
+Nothing is ever bound or unbound without your choice, and `--check` only
+reports.
+
 ### `grimoire index [--refresh]`
 
 Lists every bound repository and every familiar's `skills/` and `hooks/` homes.

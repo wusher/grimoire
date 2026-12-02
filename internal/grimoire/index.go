@@ -70,6 +70,11 @@ type RefreshResult struct {
 	Range     string
 	Commits   int
 	Resources []ChangedResource
+	// New lists skills and hooks the update added that the binding does not
+	// select; Removed lists bound ones the update deleted. Nothing is bound or
+	// unbound automatically.
+	New     []DiscoveredResource
+	Removed []DiscoveredResource
 }
 
 type RefreshChange struct {
