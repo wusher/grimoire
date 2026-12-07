@@ -439,8 +439,15 @@ $ grimoire index --refresh
 
 ### `grimoire where [RESOURCE]`
 
-Prints locations as plain tab-separated `key=value` lines. It works from any
-directory and changes nothing.
+Prints locations. It works from any directory and changes nothing. In rich
+mode the no-argument page has three sections: **Grimoire** (config, bindings and
+catalog paths), **Familiars** (each familiar's `skills/` and `hooks/` homes, with
+any `GRIMOIRE_<FAMILIAR>_HOME` override shown on that familiar's entry) and
+**Repositories** (bound repositories, or "none bound"). In boring mode, and for
+a resource, it prints plain tab-separated `key=value` lines.
+
+With nothing bound, `grimoire where` still exits 0 and shows an empty
+Repositories section (boring mode prints no `repo=` lines).
 
 With no argument it prints the Grimoire config, bindings and catalog skills and
 hooks paths, each familiar's `skills/` and `hooks/` homes with an `active=`
