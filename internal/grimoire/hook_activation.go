@@ -78,8 +78,17 @@ func HookRegistered(paths Paths, skill Skill) bool {
 	if err != nil {
 		return false
 	}
-	_, match, err := doc.find(want, want.Command)
-	return err == nil && match != groupNone
+	if _, match, err := doc.find(want, want.Command); err == nil && match != groupNone {
+		return true
+	}
+	// Earlier releases registered the script path without shell quoting. Such
+	// an entry only differs from the current command when the path needs
+	// quoting, and it is still the same registered hook.
+	if legacy := skill.legacyResolvedCommand(); legacy != "" && legacy != want.Command {
+		_, match, err := doc.find(want, legacy)
+		return err == nil && match != groupNone
+	}
+	return false
 }
 
 // HookActive reports the registration state read when the catalog loaded.
@@ -300,6 +309,9 @@ func ActivateHook(paths Paths, skill Skill) ActivationResult {
 	want, ok := HookActivation(paths, skill)
 	if !ok {
 		return ActivationResult{Status: ActivationAbsent, Name: skill.Name, Message: "no Claude activation declared"}
+	}
+	if want.Hash == "" {
+		return activationBlocked(skill.Name, errors.New("hook folder could not be fully read to compute its review hash; fix its permissions and cast again"))
 	}
 	unlock, err := lockBindings(paths)
 	if err != nil {

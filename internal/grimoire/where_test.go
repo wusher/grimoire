@@ -97,3 +97,36 @@ func TestWhereOverviewListsConfigHomesAndEnvOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestWhereOverviewEmptyBindingsIsNotAnError(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	code, body := runWhere(t, paths)
+	if code != 0 || strings.Contains(body, "no skills are bound") || strings.Contains(body, "repo=") {
+		t.Fatalf("boring where with nothing bound = %d: %q", code, body)
+	}
+}
+
+func TestWhereRichHasSectionsEmptyRepositoriesAndEnvOnFamiliar(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	t.Setenv("GRIMOIRE_REPO", "")
+	t.Setenv("GRIMOIRE_CLAUDE_HOME", paths.ClaudeHome)
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: Config{Boring: false}}
+	if code := cli.Run(context.Background(), []string{"where"}); code != 0 {
+		t.Fatalf("rich where = %d: %s", code, out.String())
+	}
+	body := out.String()
+	for _, want := range []string{"G R I M O I R E", "F A M I L I A R S", "R E P O S I T O R I E S", "none bound"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rich output missing %q:\n%s", want, body)
+		}
+	}
+	claude := strings.Index(body, "Claude Code")
+	env := strings.Index(body, "GRIMOIRE_CLAUDE_HOME=")
+	opencode := strings.Index(body, "OpenCode")
+	if claude < 0 || env < claude || (opencode >= 0 && env > opencode) {
+		t.Errorf("env override not under claude familiar:\n%s", body)
+	}
+}

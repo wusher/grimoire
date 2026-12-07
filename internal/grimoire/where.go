@@ -1,6 +1,7 @@
 package grimoire
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,8 +55,13 @@ func (c *CLI) whereFamiliar(raw string) error {
 	return nil
 }
 
+var familiarEnv = map[string]string{"claude": "GRIMOIRE_CLAUDE_HOME", "opencode": "GRIMOIRE_OPENCODE_HOME", "codex": "GRIMOIRE_CODEX_HOME"}
+
 func (c *CLI) whereOverview() error {
 	p := c.Paths
+	if !c.Config.Boring {
+		return c.whereRich()
+	}
 	c.kv("grimoire_home=" + p.ConfigHome)
 	c.kv("config=" + p.ConfigFile())
 	c.kv("bindings=" + p.BindingsFile())
@@ -70,13 +76,75 @@ func (c *CLI) whereOverview() error {
 	for _, familiar := range familiarMetadata {
 		c.kv("familiar="+familiar.name, "skills="+familiar.resourceHome(p, SkillKind), "hooks="+familiar.resourceHome(p, HookKind), "hook_activation="+hookActivationLabel(familiar.name), fmt.Sprintf("active=%t", p.Familiar == familiar.name))
 	}
-	repositories, err := BoundRepositories(p)
+	repositories, err := whereRepositories(p)
 	if err != nil {
 		return err
 	}
 	for _, repository := range repositories {
 		c.kv("repo=" + repository.Path)
 	}
+	return nil
+}
+
+// whereRepositories treats "nothing bound" as an empty list, not an error.
+func whereRepositories(p Paths) ([]BoundRepository, error) {
+	repositories, err := BoundRepositories(p)
+	if errors.Is(err, errNoLibraryBound) {
+		return nil, nil
+	}
+	return repositories, err
+}
+
+func (c *CLI) whereRich() error {
+	p := c.Paths
+	theme := c.theme(c.Out)
+	page := newPageWidth(theme, theme.columns)
+	row := func(label, value string) string {
+		prefix := ""
+		if key, rest, ok := strings.Cut(value, "="); ok && label == "env" {
+			prefix, value = key+"=", rest
+		}
+		return "   " + theme.Paint(fmt.Sprintf("%-9s", label)+prefix+trimPathLeft(value, max(1, page.Inner-14-len(prefix))), Dim)
+	}
+	body := []string{page.Section("Grimoire")}
+	for _, r := range [][2]string{{"home", p.ConfigHome}, {"config", p.ConfigFile()}, {"bindings", p.BindingsFile()}, {"familiar", p.FamiliarFile()}, {"skills", p.CatalogRoot(SkillKind)}, {"hooks", p.CatalogRoot(HookKind)}} {
+		body = append(body, row(r[0], r[1]))
+	}
+	if value := os.Getenv("GRIMOIRE_HOME"); value != "" {
+		body = append(body, row("env", "GRIMOIRE_HOME="+value))
+	}
+	body = append(body, "", page.Section("Familiars"))
+	for _, familiar := range familiarMetadata {
+		title := theme.Paint(familiar.label, Cyan)
+		if p.Familiar == familiar.name {
+			title += theme.Paint("  (active)", Dim)
+		}
+		body = append(body, "  "+title,
+			row("skills", familiar.resourceHome(p, SkillKind)),
+			row("hooks", familiar.resourceHome(p, HookKind)))
+		if name := familiarEnv[familiar.name]; name != "" {
+			if value := os.Getenv(name); value != "" {
+				body = append(body, row("env", name+"="+value))
+			}
+		}
+	}
+	body = append(body, "", page.Section("Repositories"))
+	repositories, err := whereRepositories(p)
+	if err != nil {
+		return err
+	}
+	if len(repositories) == 0 {
+		body = append(body, "   "+page.Quiet("none bound"))
+	}
+	for _, repository := range repositories {
+		body = append(body, row("repo", repository.Path))
+	}
+	if value := os.Getenv("GRIMOIRE_REPO"); value != "" {
+		body = append(body, row("env", "GRIMOIRE_REPO="+value))
+	}
+	fmt.Fprintln(c.Out)
+	writeLines(c.Out, page.Bind(body, "grimoire", "where", ""))
+	fmt.Fprintln(c.Out)
 	return nil
 }
 
