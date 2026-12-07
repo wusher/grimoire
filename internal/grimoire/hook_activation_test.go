@@ -371,3 +371,76 @@ func TestQuotedHookPathOwnershipAndHoneUseSameForm(t *testing.T) {
 		t.Fatalf("owned quoted entry not removed: %s", canonicalJSON(preToolUse(t, paths)))
 	}
 }
+
+func TestActivateHookRefusesWhenFolderHashIsUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permission bits do not stop root")
+	}
+	paths, dir := activationFixture(t, guardFrontmatter)
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook, _ := catalog.Find("hook:guard")
+	secret := filepath.Join(dir, "unreadable.txt")
+	if err := os.WriteFile(secret, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(secret, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(secret, 0o600) })
+	if HashHookFolder(dir) != "" {
+		t.Fatal("expected empty hash for unreadable file")
+	}
+	result := ActivateHook(paths, *hook)
+	if result.Status != ActivationFailed {
+		t.Fatalf("result = %#v", result)
+	}
+	if _, err := os.Stat(paths.ClaudeSettingsPath()); err == nil {
+		t.Fatal("settings.json written despite unreadable hook folder")
+	}
+	if ownership, _ := configuredOwnership(paths); len(ownership.Hooks) != 0 {
+		t.Fatalf("empty-hash record stored: %#v", ownership.Hooks)
+	}
+}
+
+func TestHookRegisteredRecognisesLegacyUnquotedCommand(t *testing.T) {
+	paths, _ := activationFixture(t, guardFrontmatter)
+	oddRepo := filepath.Join(filepath.Dir(paths.Repo), "has space")
+	if err := os.Rename(paths.Repo, oddRepo); err != nil {
+		t.Fatal(err)
+	}
+	paths.Repo = oddRepo
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook, _ := catalog.Find("hook:guard")
+	legacy := hook.legacyResolvedCommand()
+	if legacy == hook.ResolvedCommand() || strings.HasPrefix(legacy, "'") {
+		t.Fatalf("legacy=%q current=%q", legacy, hook.ResolvedCommand())
+	}
+	want, _ := HookActivation(paths, *hook)
+	settings := map[string]any{"hooks": map[string]any{want.Event: []any{groupJSON(want, legacy)}}}
+	body, _ := json.Marshal(settings)
+	if err := os.MkdirAll(paths.ClaudeHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.ClaudeSettingsPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !HookRegistered(paths, *hook) {
+		t.Fatal("legacy unquoted entry not recognised as registered")
+	}
+	other := filepath.Join(oddRepo, "other")
+	_ = other
+	settings = map[string]any{"hooks": map[string]any{want.Event: []any{groupJSON(want, "/somewhere/else.sh")}}}
+	body, _ = json.Marshal(settings)
+	if err := os.WriteFile(paths.ClaudeSettingsPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if HookRegistered(paths, *hook) {
+		t.Fatal("unrelated command reported as registered")
+	}
+}

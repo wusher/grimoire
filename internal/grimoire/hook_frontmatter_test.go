@@ -217,3 +217,29 @@ func TestResolvedCommandRoundTripsThroughShell(t *testing.T) {
 		}
 	}
 }
+
+func TestHookCommandPathHandlesQuotedPathsWithSpaces(t *testing.T) {
+	cases := []struct{ in, path, rest string }{
+		{"run.sh --x", "run.sh", "--x"},
+		{"run.sh", "run.sh", ""},
+		{`'my dir/run.sh' --x y`, "my dir/run.sh", "--x y"},
+		{`"my dir/run.sh"`, "my dir/run.sh", ""},
+		{`'unterminated run.sh`, "'unterminated", "run.sh"},
+		{`'a'b c`, "'a'b", "c"},
+	}
+	for _, tc := range cases {
+		path, rest := hookCommandPath(tc.in)
+		if path != tc.path || rest != tc.rest {
+			t.Errorf("hookCommandPath(%q) = %q, %q; want %q, %q", tc.in, path, rest, tc.path, tc.rest)
+		}
+	}
+	if err := validateHookCommand(`'../escape sh' x`); err == nil {
+		t.Error("quoted escaping path accepted")
+	}
+	if err := validateHookCommand(`'/abs path/x.sh'`); err == nil {
+		t.Error("quoted absolute path accepted")
+	}
+	if err := validateHookCommand(`'my dir/run.sh' --x`); err != nil {
+		t.Errorf("quoted relative path rejected: %v", err)
+	}
+}
