@@ -188,9 +188,18 @@ func splitInlineList(raw string) []string {
 }
 
 // hookCommandPath splits a command into its hook-folder-relative executable
-// path and the argument text that follows it.
+// path and the argument text that follows it. A path wrapped in single or
+// double quotes may contain spaces; the quotes are not part of the path.
 func hookCommandPath(command string) (string, string) {
 	command = strings.TrimSpace(command)
+	if command != "" && (command[0] == '\'' || command[0] == '"') {
+		if end := strings.IndexByte(command[1:], command[0]); end >= 0 {
+			rest := command[end+2:]
+			if rest == "" || rest[0] == ' ' || rest[0] == '\t' {
+				return command[1 : end+1], strings.TrimSpace(rest)
+			}
+		}
+	}
 	index := strings.IndexAny(command, " \t")
 	if index < 0 {
 		return command, ""
@@ -220,8 +229,21 @@ func (s Skill) ResolvedCommand() string {
 	if s.Hook == nil || s.Hook.Problem != "" || s.Hook.Command == "" {
 		return ""
 	}
+	return s.resolveCommand(shellQuotePath)
+}
+
+// legacyResolvedCommand is the command older releases registered: the same
+// resolution without shell quoting of the script path.
+func (s Skill) legacyResolvedCommand() string {
+	if s.Hook == nil || s.Hook.Problem != "" || s.Hook.Command == "" {
+		return ""
+	}
+	return s.resolveCommand(func(path string) string { return path })
+}
+
+func (s Skill) resolveCommand(quote func(string) string) string {
 	first, rest := hookCommandPath(s.Hook.Command)
-	resolved := shellQuotePath(filepath.ToSlash(filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))))
+	resolved := quote(filepath.ToSlash(filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))))
 	if rest == "" {
 		return resolved
 	}
