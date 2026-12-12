@@ -463,9 +463,15 @@ one familiar.
 
 ### `grimoire toc`
 
-Opens a searchable catalog. Search terms must match a name, group, or individual
-description word. Dense fuzzy matches and one-character typos are accepted;
-sparse matches across a long description are not. The command prints the
+Opens a searchable catalog. Every space-separated search term must match at
+least one token from the entry's name, group, kind (`skill` or `hook`), or
+description words, or from its displayed paths: the source folder and, when
+installed, each link path. For hooks, the event, matcher and command lines are
+searched too. A term matches a token when its letters appear in order within a
+compact span (at most twice the term's length), or, for terms of four or more
+characters, when it is one edit (a single-character typo) away from the whole
+token. Sparse matches spread across a long token are not accepted. The command
+prints the
 catalog when piped. `list` and `ls` are aliases.
 
 Hooks have their own final chapter. Each hook shows its event, matcher and
@@ -635,7 +641,7 @@ nothing to repair
 
 ## Resource layout
 
-Skills may be nested at any depth below the repository root:
+Skills may be nested at any depth below the repository root when you bind them:
 
 ```text
 my-repo/skills/some-skill/SKILL.md
@@ -643,6 +649,12 @@ my-repo/tools/agents/review-code/SKILL.md
 my-repo/hooks/preflight/HOOK.md
 my-repo/hooks/git/pre-commit/HOOK.md
 ```
+
+The `GRIMOIRE_REPO` catalog override is stricter for skills: it scans the
+repository's `skills/` folder (or the repository root when there is none) to
+only two levels, `skills/<skill>` or `skills/<group>/<skill>`. A `SKILL.md`
+deeper than one group folder is not listed, and Grimoire warns that it "sits too
+deep". Hooks under the top-level `hooks/` folder may still be nested at any depth.
 
 The picker groups resources by repository path, but installation is flat within
 each kind. A basename may be used only once per kind across all bound
