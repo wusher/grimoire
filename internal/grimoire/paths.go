@@ -1,6 +1,7 @@
 package grimoire
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -95,9 +96,9 @@ func (p Paths) Libraries() ([]string, error) {
 	return roots, nil
 }
 
-func noLibraryBoundError() error {
-	return fmt.Errorf("no skills are bound and no hooks are bound; go to a Git repository containing SKILL.md or hooks/**/HOOK.md and run grimoire bind")
-}
+var errNoLibraryBound = errors.New("no skills are bound and no hooks are bound; go to a Git repository containing SKILL.md or hooks/**/HOOK.md and run grimoire bind")
+
+func noLibraryBoundError() error { return errNoLibraryBound }
 
 // Library returns the primary bound folder. GRIMOIRE_REPO remains useful for
 // automation.

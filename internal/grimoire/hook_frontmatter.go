@@ -106,6 +106,11 @@ func ReadHookSpec(path string) HookSpec {
 		}
 	}
 	if !closed {
+		// A file opening with a --- horizontal rule and no closing line that
+		// declares no activation key is storage-only prose, not malformed.
+		if len(values) == 0 {
+			return HookSpec{}
+		}
 		return HookSpec{Declared: true, Problem: "frontmatter is not closed with a --- line"}
 	}
 	spec := HookSpec{}
@@ -126,6 +131,11 @@ func ReadHookSpec(path string) HookSpec {
 	spec.Event = unquote(values["event"])
 	spec.Matcher = unquote(values["matcher"])
 	spec.Command = unquote(values["command"])
+	for _, field := range []struct{ name, raw string }{{"event", values["event"]}, {"matcher", values["matcher"]}, {"command", values["command"]}} {
+		if hasControlChar(field.raw) {
+			fail("%s contains a control character (below 0x20 or 0x7f), which is not allowed", field.name)
+		}
+	}
 	if spec.Event == "" {
 		fail("event is required when hook frontmatter is declared")
 	} else if strings.ContainsAny(spec.Event, " \t,") {
@@ -167,6 +177,15 @@ func ReadHookSpec(path string) HookSpec {
 	return spec
 }
 
+func hasControlChar(value string) bool {
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 func unquote(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'') {
@@ -188,9 +207,18 @@ func splitInlineList(raw string) []string {
 }
 
 // hookCommandPath splits a command into its hook-folder-relative executable
-// path and the argument text that follows it.
+// path and the argument text that follows it. A path wrapped in single or
+// double quotes may contain spaces; the quotes are not part of the path.
 func hookCommandPath(command string) (string, string) {
 	command = strings.TrimSpace(command)
+	if command != "" && (command[0] == '\'' || command[0] == '"') {
+		if end := strings.IndexByte(command[1:], command[0]); end >= 0 {
+			rest := command[end+2:]
+			if rest == "" || rest[0] == ' ' || rest[0] == '\t' {
+				return command[1 : end+1], strings.TrimSpace(rest)
+			}
+		}
+	}
 	index := strings.IndexAny(command, " \t")
 	if index < 0 {
 		return command, ""
@@ -220,8 +248,21 @@ func (s Skill) ResolvedCommand() string {
 	if s.Hook == nil || s.Hook.Problem != "" || s.Hook.Command == "" {
 		return ""
 	}
+	return s.resolveCommand(shellQuotePath)
+}
+
+// legacyResolvedCommand is the command older releases registered: the same
+// resolution without shell quoting of the script path.
+func (s Skill) legacyResolvedCommand() string {
+	if s.Hook == nil || s.Hook.Problem != "" || s.Hook.Command == "" {
+		return ""
+	}
+	return s.resolveCommand(func(path string) string { return path })
+}
+
+func (s Skill) resolveCommand(quote func(string) string) string {
 	first, rest := hookCommandPath(s.Hook.Command)
-	resolved := shellQuotePath(filepath.ToSlash(filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))))
+	resolved := quote(filepath.ToSlash(filepath.Join(s.Dir, filepath.FromSlash(strings.ReplaceAll(first, "\\", "/")))))
 	if rest == "" {
 		return resolved
 	}

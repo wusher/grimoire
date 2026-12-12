@@ -39,7 +39,7 @@ func TestUpdateCheckClassifiesLocalAndUpstreamHistory(t *testing.T) {
 			f := newUpdateRepo(t, paths, "one")
 			test.prepare(t, f)
 			head := repositoryRevision(f.clone)
-			result := checkRepository(BoundRepository{Path: f.clone, Skills: []string{"one-skill"}, Hooks: []string{"hooks/one-hook"}})
+			result := checkRepository(paths, BoundRepository{Path: f.clone, Skills: []string{"one-skill"}, Hooks: []string{"hooks/one-hook"}})
 			if result.Status != test.status || !strings.Contains(result.Message, test.message) {
 				t.Fatalf("result = %#v; want %s containing %q", result, test.status, test.message)
 			}
@@ -80,7 +80,7 @@ func TestUpdateCheckReportsGitErrorsThatAreNotDivergence(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			head := repositoryRevision(f.clone)
-			result := checkRepository(BoundRepository{Path: f.clone, Skills: []string{"one-skill"}})
+			result := checkRepository(paths, BoundRepository{Path: f.clone, Skills: []string{"one-skill"}})
 			if result.Status != RefreshFailed || !strings.Contains(result.Message, test.message) {
 				t.Fatalf("result = %#v; want failed containing %q", result, test.message)
 			}
