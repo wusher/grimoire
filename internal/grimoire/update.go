@@ -2,7 +2,9 @@ package grimoire
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -27,7 +29,19 @@ func checkRepository(repository BoundRepository) RefreshResult {
 	}
 	result := RefreshResult{Repo: repository.Path, Status: CurrentBranch, Message: "already up to date", before: before, after: before}
 	if before != target {
-		if _, err := gitOutput(repository.Path, "merge-base", "--is-ancestor", before, target); err != nil {
+		// Local ahead of upstream: the target is already contained in HEAD.
+		ahead, err := gitIsAncestor(repository.Path, target, before)
+		if err != nil {
+			return gitCheckFailure(repository.Path, before, err)
+		}
+		if ahead {
+			return result
+		}
+		behind, err := gitIsAncestor(repository.Path, before, target)
+		if err != nil {
+			return gitCheckFailure(repository.Path, before, err)
+		}
+		if !behind {
 			return RefreshResult{Repo: repository.Path, Status: RefreshFailed, Message: "not fast-forward; left alone", before: before}
 		}
 		result.Status = Pulled
@@ -36,6 +50,24 @@ func checkRepository(repository BoundRepository) RefreshResult {
 		describeUpdate(&result, repository, before, target)
 	}
 	return result
+}
+
+// gitIsAncestor reports whether ancestor is an ancestor of descendant. Only
+// git's exit status 1 means "no"; any other failure is returned as an error.
+func gitIsAncestor(repository, ancestor, descendant string) (bool, error) {
+	_, err := gitOutput(repository, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+func gitCheckFailure(repository, before string, err error) RefreshResult {
+	return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot compare with upstream; left alone: " + err.Error(), before: before}
 }
 
 // describeUpdate records the commit range, count and changed bound resources.
