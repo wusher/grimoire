@@ -912,6 +912,8 @@ func (c *CLI) hone(args []string) error {
 					action = "would adopt"
 				case "released":
 					action = "would release"
+				case "deactivated":
+					action = "would deactivate"
 				}
 			}
 			c.writeResponsive(c.Out, "", Grey, fmt.Sprintf("%s %s: %s (%s)", action, change.Name, change.Message, shortPath(filepath.Join(change.Home, change.Name), c.Paths.Home)), Grey)
@@ -955,6 +957,11 @@ func (c *CLI) hone(args []string) error {
 			icon, color = "circle", Grey
 			if dryRun {
 				action = "would release"
+			}
+		case "deactivated":
+			icon, color = "trash", Amber
+			if dryRun {
+				action = "would deactivate"
 			}
 		}
 		message := fmt.Sprintf("%s %s: %s (%s)", action, change.Name, change.Message, shortPath(filepath.Join(change.Home, change.Name), c.Paths.Home))

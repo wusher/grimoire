@@ -9,14 +9,17 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // autofetchInterval is the least time between automatic fetches of one repository.
 const autofetchInterval = 24 * time.Hour
 
-// autofetchTimeout bounds one automatic fetch so a dead remote cannot hang index or toc.
-const autofetchTimeout = 20 * time.Second
+// autofetchTimeout bounds the TOTAL time automatic fetches may delay index or
+// toc. Stale repositories are fetched in parallel under this one deadline, so
+// many unresponsive remotes cost at most this long, not this long each.
+var autofetchTimeout = 2 * time.Second
 
 // UpstreamState is the cached view of a repository's upstream. Computing it
 // never touches the network: it reads local refs and the FETCH_HEAD mtime.
@@ -108,17 +111,26 @@ func (c *CLI) maybeAutofetch(repositories []string) {
 		return
 	}
 	now := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), autofetchTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, repository := range repositories {
-		if state := UpstreamStatus(repository); autofetchDue(state, now) {
-			ctx, cancel := context.WithTimeout(context.Background(), autofetchTimeout)
+		state := UpstreamStatus(repository)
+		if !autofetchDue(state, now) {
+			continue
+		}
+		wg.Add(1)
+		go func(repository string, state UpstreamState) {
+			defer wg.Done()
 			command := exec.CommandContext(ctx, "git", "-C", repository, "fetch", "--quiet")
 			command.Env = autofetchEnv(os.Environ(), repository)
+			command.WaitDelay = 500 * time.Millisecond
 			if command.Run() != nil {
 				restoreFetchTime(repository, state.Fetched)
 			}
-			cancel()
-		}
+		}(repository, state)
 	}
+	wg.Wait()
 }
 
 // autofetchEnv returns env with every credential prompt switched off, so a
