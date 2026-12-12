@@ -473,10 +473,10 @@ func tocSkillBodyFor(familiar string, page Page, theme Theme, skills []Skill, mu
 			}
 			if skill.Kind == HookKind {
 				for _, line := range tocHookLines(skill) {
-					body = append(body, page.PathLine(line.label, line.path))
+					body = append(body, page.TextLine(line.label, line.path))
 				}
 				if hookStorageOnly(familiar) {
-					body = append(body, page.PathLine("activation", "storage only · "+hookStorageNote(familiar)))
+					body = append(body, page.TextLine("activation", "storage only · "+hookStorageNote(familiar)))
 				}
 			}
 		}
@@ -1072,6 +1072,9 @@ func (c *CLI) chooseSkills(args []string, skills []Skill, scope, command string)
 				return nil, fmt.Errorf("no %s skill called %s (or hook with that selector)", scope, wanted)
 			}
 			if len(matches) > 1 {
+				if qualified {
+					return nil, fmt.Errorf("%s matches more than one resource; use the repository path, for example %s:<group>/%s", wanted, kind.Name(), selector)
+				}
 				return nil, fmt.Errorf("%s matches more than one resource; use skill:%s or hook:%s", wanted, selector, selector)
 			}
 			if !seen[matches[0].identity()] {

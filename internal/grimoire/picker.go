@@ -140,7 +140,7 @@ func (p Picker) Pick(skills []Skill) ([]Skill, error) {
 func (p Picker) rows(tree SkillTree, skills []Skill, query string, open map[string]bool) []PickerRow {
 	rows := tree.Rows(query, open)
 	if p.SelectAllLabel != "" && query == "" {
-		all := PickerRow{Name: p.SelectAllLabel, Description: fmt.Sprintf("%d skill%s", len(skills), plural(len(skills))), Skills: skills}
+		all := PickerRow{Name: p.SelectAllLabel, Description: resourceCountLabel(skills), Skills: skills}
 		rows = append([]PickerRow{all}, rows...)
 	}
 	return rows

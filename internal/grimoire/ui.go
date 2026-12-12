@@ -311,6 +311,18 @@ func (p Page) PathLine(label, path string) string {
 	return strings.Repeat(" ", indent) + p.theme.Paint(prefix+trimPathLeft(path, room), Dim)
 }
 
+// TextLine draws a dim label and free text, trimming from the right so a
+// command keeps its script name and an event keeps its start.
+func (p Page) TextLine(label, text string) string {
+	const indent = 10
+	prefix := fmt.Sprintf("%-7s", label)
+	if len(prefix) == len(label) {
+		prefix += " "
+	}
+	room := max(1, p.Inner-indent-len(prefix))
+	return strings.Repeat(" ", indent) + p.theme.Paint(prefix+p.theme.Trim(text, room), Dim)
+}
+
 // trimPathLeft keeps the tail of a path, which is the part that tells
 // resources apart: ~/code/repo/skills/foo becomes .../skills/foo.
 func trimPathLeft(path string, room int) string {
