@@ -49,10 +49,22 @@ func (c *CLI) whereFamiliar(raw string) error {
 	}
 	for _, familiar := range familiarMetadata {
 		if familiar.name == name {
-			c.kv("familiar="+name, "skills="+familiar.resourceHome(c.Paths, SkillKind), "hooks="+familiar.resourceHome(c.Paths, HookKind), "hook_activation="+hookActivationLabel(name), fmt.Sprintf("active=%t", c.Paths.Familiar == name))
+			c.kv(familiarLine(c.Paths, familiar)...)
 		}
 	}
 	return nil
+}
+
+// familiarLine is the boring key=value line for one familiar. A set
+// GRIMOIRE_<FAMILIAR>_HOME override rides on the familiar's own line.
+func familiarLine(p Paths, familiar familiarDefinition) []string {
+	fields := []string{"familiar=" + familiar.name, "skills=" + familiar.resourceHome(p, SkillKind), "hooks=" + familiar.resourceHome(p, HookKind), "hook_activation=" + hookActivationLabel(familiar.name), fmt.Sprintf("active=%t", p.Familiar == familiar.name)}
+	if name := familiarEnv[familiar.name]; name != "" {
+		if value := os.Getenv(name); value != "" {
+			fields = append(fields, "env="+name+"="+value)
+		}
+	}
+	return fields
 }
 
 var familiarEnv = map[string]string{"claude": "GRIMOIRE_CLAUDE_HOME", "opencode": "GRIMOIRE_OPENCODE_HOME", "codex": "GRIMOIRE_CODEX_HOME"}
@@ -68,13 +80,13 @@ func (c *CLI) whereOverview() error {
 	c.kv("familiar_marker=" + p.FamiliarFile())
 	c.kv("catalog_skills=" + p.CatalogRoot(SkillKind))
 	c.kv("catalog_hooks=" + p.CatalogRoot(HookKind))
-	for _, name := range []string{"GRIMOIRE_HOME", "GRIMOIRE_CLAUDE_HOME", "GRIMOIRE_OPENCODE_HOME", "GRIMOIRE_CODEX_HOME", "GRIMOIRE_REPO", "GRIMOIRE_OUTPUT"} {
+	for _, name := range []string{"GRIMOIRE_HOME", "GRIMOIRE_REPO", "GRIMOIRE_OUTPUT"} {
 		if value := os.Getenv(name); value != "" {
 			c.kv("env="+name, "value="+value)
 		}
 	}
 	for _, familiar := range familiarMetadata {
-		c.kv("familiar="+familiar.name, "skills="+familiar.resourceHome(p, SkillKind), "hooks="+familiar.resourceHome(p, HookKind), "hook_activation="+hookActivationLabel(familiar.name), fmt.Sprintf("active=%t", p.Familiar == familiar.name))
+		c.kv(familiarLine(p, familiar)...)
 	}
 	repositories, err := whereRepositories(p)
 	if err != nil {
@@ -110,8 +122,10 @@ func (c *CLI) whereRich() error {
 	for _, r := range [][2]string{{"home", p.ConfigHome}, {"config", p.ConfigFile()}, {"bindings", p.BindingsFile()}, {"familiar", p.FamiliarFile()}, {"skills", p.CatalogRoot(SkillKind)}, {"hooks", p.CatalogRoot(HookKind)}} {
 		body = append(body, row(r[0], r[1]))
 	}
-	if value := os.Getenv("GRIMOIRE_HOME"); value != "" {
-		body = append(body, row("env", "GRIMOIRE_HOME="+value))
+	for _, name := range []string{"GRIMOIRE_HOME", "GRIMOIRE_OUTPUT"} {
+		if value := os.Getenv(name); value != "" {
+			body = append(body, row("env", name+"="+value))
+		}
 	}
 	body = append(body, "", page.Section("Familiars"))
 	for _, familiar := range familiarMetadata {

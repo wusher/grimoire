@@ -68,6 +68,11 @@ func TestWhereFamiliarPrintsBothHomes(t *testing.T) {
 	if code != 0 || body != want {
 		t.Fatalf("where familiar claude = %d: %q, want %q", code, body, want)
 	}
+	t.Setenv("GRIMOIRE_CLAUDE_HOME", paths.ClaudeHome)
+	code, body = runWhere(t, paths, "familiar", "claude")
+	if want := strings.TrimSuffix(want, "\n") + "\tenv=GRIMOIRE_CLAUDE_HOME=" + paths.ClaudeHome + "\n"; code != 0 || body != want {
+		t.Fatalf("where familiar claude with env = %d: %q, want %q", code, body, want)
+	}
 	if code, body := runWhere(t, paths, "familiar", "bogus"); code != 1 || !strings.Contains(body, "unknown familiar") {
 		t.Fatalf("bogus familiar = %d: %q", code, body)
 	}
@@ -79,17 +84,23 @@ func TestWhereOverviewListsConfigHomesAndEnvOverrides(t *testing.T) {
 	makeSkill(t, paths, "", "alpha", "First")
 	t.Setenv("GRIMOIRE_CLAUDE_HOME", paths.ClaudeHome)
 	t.Setenv("GRIMOIRE_REPO", "")
+	t.Setenv("GRIMOIRE_OUTPUT", "/tmp/out")
 	code, body := runWhere(t, paths)
 	if code != 0 {
 		t.Fatalf("where = %d: %s", code, body)
+	}
+	if strings.Contains(body, "env=GRIMOIRE_CLAUDE_HOME\tvalue=") {
+		t.Errorf("familiar env must not be a global row:\n%s", body)
+	}
+	if !strings.Contains(body, "env=GRIMOIRE_OUTPUT\tvalue=/tmp/out\n") {
+		t.Errorf("global GRIMOIRE_OUTPUT row missing:\n%s", body)
 	}
 	for _, want := range []string{
 		"grimoire_home=" + paths.ConfigHome + "\n",
 		"bindings=" + paths.BindingsFile() + "\n",
 		"catalog_skills=" + filepath.Join(paths.ConfigHome, "skills") + "\n",
 		"catalog_hooks=" + filepath.Join(paths.ConfigHome, "hooks") + "\n",
-		"env=GRIMOIRE_CLAUDE_HOME\tvalue=" + paths.ClaudeHome + "\n",
-		"familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\thook_activation=activated\tactive=true\n",
+		"familiar=claude\tskills=" + filepath.Join(paths.ClaudeHome, "skills") + "\thooks=" + filepath.Join(paths.ClaudeHome, "hooks") + "\thook_activation=activated\tactive=true\tenv=GRIMOIRE_CLAUDE_HOME=" + paths.ClaudeHome + "\n",
 		"familiar=global\t",
 	} {
 		if !strings.Contains(body, want) {
@@ -112,6 +123,7 @@ func TestWhereRichHasSectionsEmptyRepositoriesAndEnvOnFamiliar(t *testing.T) {
 	paths.Repo = ""
 	t.Setenv("GRIMOIRE_REPO", "")
 	t.Setenv("GRIMOIRE_CLAUDE_HOME", paths.ClaudeHome)
+	t.Setenv("GRIMOIRE_OUTPUT", "/tmp/out")
 	var out bytes.Buffer
 	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: Config{Boring: false}}
 	if code := cli.Run(context.Background(), []string{"where"}); code != 0 {
@@ -122,6 +134,11 @@ func TestWhereRichHasSectionsEmptyRepositoriesAndEnvOnFamiliar(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("rich output missing %q:\n%s", want, body)
 		}
+	}
+	familiars := strings.Index(body, "F A M I L I A R S")
+	output := strings.Index(body, "GRIMOIRE_OUTPUT=")
+	if output < 0 || output > familiars {
+		t.Errorf("GRIMOIRE_OUTPUT not in Grimoire section:\n%s", body)
 	}
 	claude := strings.Index(body, "Claude Code")
 	env := strings.Index(body, "GRIMOIRE_CLAUDE_HOME=")
