@@ -17,6 +17,9 @@ func TestReadHookSpecRejectsEveryControlCharacterInEveryField(t *testing.T) {
 		}
 		checkControl(t, base, field, "\x7f")
 		checkControl(t, base, field, "\x1b[2J")
+		for _, r := range []rune{0x80, 0x9b, 0x9f, 0x202e, 0x2066, 0x2069, 0x200b, 0x200e, 0xfeff} {
+			checkControl(t, base, field, string(r))
+		}
 	}
 }
 

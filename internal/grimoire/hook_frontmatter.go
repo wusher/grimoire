@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // HookSpec is the optional HOOK.md frontmatter contract. Grimoire only parses
@@ -179,7 +180,7 @@ func ReadHookSpec(path string) HookSpec {
 
 func hasControlChar(value string) bool {
 	for _, r := range value {
-		if r < 0x20 || r == 0x7f {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || unicode.Is(unicode.Cf, r) {
 			return true
 		}
 	}
