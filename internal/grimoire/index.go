@@ -182,7 +182,7 @@ func UpdateRepository(paths Paths, repository BoundRepository, checkOnly bool) R
 
 func refreshRepository(paths Paths, repository BoundRepository, checkOnly bool) RefreshResult {
 	if checkOnly {
-		return checkRepository(repository)
+		return checkRepository(paths, repository)
 	}
 	original := repository.Path
 	changes := []RefreshChange{}

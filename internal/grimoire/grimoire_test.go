@@ -2374,3 +2374,30 @@ func TestRichOutputStaysInsideCenteredPage(t *testing.T) {
 	})
 	check("index --refresh")
 }
+
+func TestResourceMembershipFollowsNestedBoundSkillRename(t *testing.T) {
+	repository := filepath.Join(t.TempDir(), "repo")
+	initGit(t, repository)
+	oldDir := makeSkillIn(t, repository, "team", "foo", "Same skill")
+	gitCommitAll(t, repository, "before")
+	before := repositoryRevision(repository)
+	newDir := filepath.Join(repository, "team", "bar")
+	if err := os.Rename(oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(newDir, "SKILL.md")
+	body, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte(strings.Replace(string(body), "name: foo", "name: bar", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, repository, "after")
+	after := repositoryRevision(repository)
+	bound := BoundRepository{Path: repository, Skills: []string{filepath.FromSlash("team/foo")}}
+	added, removed := resourceMembership(bound, before, after)
+	if len(added) != 0 || len(removed) != 0 {
+		t.Fatalf("followed rename reported added=%#v removed=%#v", added, removed)
+	}
+}
