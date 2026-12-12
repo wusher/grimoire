@@ -617,9 +617,8 @@ func validateBindings(bindings []BoundRepository) ([]BoundRepository, error) {
 			if err != nil {
 				return nil, fmt.Errorf("read repository bindings: %w", err)
 			}
-			if err := validateHookSelection(bindings[index].Path, clean, false); err != nil {
-				return nil, fmt.Errorf("read repository bindings: %w", err)
-			}
+			// Path syntax only: symlink/containment checks happen at use time so a
+			// stale or tampered hook cannot block every command.
 			bindings[index].Hooks[selectionIndex] = clean
 		}
 		sort.Strings(bindings[index].Skills)

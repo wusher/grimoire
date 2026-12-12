@@ -771,8 +771,12 @@ func TestSymlinkedHookPathIsRejectedByBindStateAndEffigy(t *testing.T) {
 	if err := writeJSONFile(paths.BindingsFile(), state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readConfiguredBindings(paths); err == nil || !strings.Contains(err.Error(), "contains a symlink") {
-		t.Fatalf("state error=%v", err)
+	// Reading bindings checks path syntax only; the symlink is rejected at use time.
+	if bindings, err := readConfiguredBindings(paths); err != nil || len(bindings) != 1 || len(bindings[0].Hooks) != 1 {
+		t.Fatalf("stale binding must stay readable: %#v %v", bindings, err)
+	}
+	if catalog, err := LoadCatalog(paths); err != nil || len(catalog.Unsafe) != 1 || len(catalog.Skills) != 0 {
+		t.Fatalf("catalog=%#v err=%v", catalog, err)
 	}
 	if err := os.Remove(paths.BindingsFile()); err != nil {
 		t.Fatal(err)
@@ -1743,6 +1747,77 @@ func mustOwnership(t *testing.T, paths Paths) ownershipState {
 		t.Fatal(err)
 	}
 	return state
+}
+
+func TestSymlinkedBoundHookDoesNotPoisonBindingsOrCatalog(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	repository := filepath.Join(paths.Home, "repo")
+	initGit(t, repository)
+	good := makeHookIn(t, repository, "", "good", "same")
+	bad := makeHookIn(t, repository, "", "bad", "same")
+	skill := filepath.Join(repository, "skills", "plain")
+	if err := os.MkdirAll(skill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: plain\ndescription: x\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if result := BindSkills(paths, repository, []Skill{ReadHook(good, repository, paths.HooksHomes()), ReadHook(bad, repository, paths.HooksHomes())}); !result.OK() {
+		t.Fatal(result.Message)
+	}
+	// Turn the tracked hook directory into a symlink after binding.
+	outside := filepath.Join(paths.Home, "outside")
+	if err := os.Rename(bad, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, bad); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := readConfiguredBindings(paths)
+	if err != nil || len(bindings) != 1 || len(bindings[0].Hooks) != 2 {
+		t.Fatalf("bindings=%#v err=%v", bindings, err)
+	}
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatalf("catalog poisoned: %v", err)
+	}
+	if len(catalog.Unsafe) != 1 || !strings.Contains(catalog.Unsafe[0], "bad") {
+		t.Fatalf("unsafe=%#v", catalog.Unsafe)
+	}
+	found := false
+	for _, resource := range catalog.Skills {
+		if resource.Kind == HookKind && filepath.Base(resource.Dir) == "bad" {
+			t.Fatalf("symlinked hook was cataloged")
+		}
+		if resource.Kind == HookKind && filepath.Base(resource.Dir) == "good" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("unaffected hook missing from catalog")
+	}
+	// Use-time security remains: installing the symlinked hook is refused.
+	if result := BindSkills(paths, repository, []Skill{ReadHook(bad, repository, paths.HooksHomes())}); result.OK() {
+		t.Fatal("symlinked hook was bound")
+	}
+	// Marker symlink is flagged too.
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "HOOK.md"), filepath.Join(bad, "HOOK.md")); err != nil {
+		t.Fatal(err)
+	}
+	if catalog, err = LoadCatalog(paths); err != nil || len(catalog.Unsafe) != 1 {
+		t.Fatalf("marker symlink catalog=%#v err=%v", catalog, err)
+	}
+	// Unbind still works with the stale binding.
+	if result := UnbindLibraryWithOptions(paths, repository, BindingOptions{}); !result.OK() {
+		t.Fatalf("unbind: %s", result.Message)
+	}
 }
 
 func TestHookDiscoverySkipsBadMarkerWithDiagnosticAndKeepsGoodResources(t *testing.T) {
