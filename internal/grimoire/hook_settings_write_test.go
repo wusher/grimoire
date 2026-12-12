@@ -126,3 +126,106 @@ func assertOrder(t *testing.T, body string, markers ...string) {
 		last = at
 	}
 }
+
+func danglingSettingsLink(t *testing.T, paths Paths) (link, target string) {
+	t.Helper()
+	if err := os.MkdirAll(paths.ClaudeHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target = filepath.Join(paths.ClaudeHome, "real", "target.json")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link = paths.ClaudeSettingsPath()
+	if err := os.Symlink(filepath.Join("real", "target.json"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	return link, target
+}
+
+func assertDanglingRestored(t *testing.T, link, target string) {
+	t.Helper()
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink not preserved: %v %v", info, err)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("newly created target left behind: %v", err)
+	}
+}
+
+func TestActivationFailureRestoresDanglingSettingsSymlink(t *testing.T) {
+	paths, _ := activationFixture(t, guardFrontmatter)
+	link, target := danglingSettingsLink(t, paths)
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook, _ := catalog.Find("hook:guard")
+	// Ownership reads as absent but its write target sits in an unwritable
+	// directory, so the failure happens only after settings were saved.
+	if os.Geteuid() == 0 {
+		t.Skip("directory permissions are not enforced for root")
+	}
+	locked := filepath.Join(t.TempDir(), "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.ConfigHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(locked, "ownership.json"), paths.OwnershipFile()); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	result := ActivateHook(paths, *hook)
+	if result.Status != ActivationFailed || !strings.Contains(result.Message, "save ownership") {
+		t.Fatalf("result = %#v", result)
+	}
+	assertDanglingRestored(t, link, target)
+}
+
+func TestSettingsRestoreDanglingSymlinkAfterSave(t *testing.T) {
+	paths, _ := activationFixture(t, guardFrontmatter)
+	link, target := danglingSettingsLink(t, paths)
+	doc, err := loadSettings(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("save did not create target: %v", err)
+	}
+	if err := doc.restore(); err != nil {
+		t.Fatal(err)
+	}
+	assertDanglingRestored(t, link, target)
+}
+
+func TestSettingsRestoreRewritesExistingSymlinkTarget(t *testing.T) {
+	paths, _ := activationFixture(t, guardFrontmatter)
+	link, target := danglingSettingsLink(t, paths)
+	if err := os.WriteFile(target, []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := loadSettings(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(link, []byte(`{"b":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(target); string(body) != `{"a":1}` {
+		t.Fatalf("target = %s", body)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink not preserved: %v", err)
+	}
+}

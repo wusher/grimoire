@@ -262,7 +262,12 @@ func (d *settingsDoc) save() error {
 // restore puts the pre-change bytes back after a failed ownership write.
 func (d *settingsDoc) restore() error {
 	if !d.existed {
-		return removeIfExists(d.path)
+		// A dangling settings symlink must survive: remove only the write target save created.
+		target, err := resolveWriteTarget(d.path)
+		if err != nil {
+			return err
+		}
+		return removeIfExists(target)
 	}
 	return writeFileAtomic(d.path, d.raw, d.mode)
 }
