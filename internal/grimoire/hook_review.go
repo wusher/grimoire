@@ -69,6 +69,7 @@ func (c *CLI) reviewHooks(result *RefreshResult) {
 	}
 	ownership, err := configuredOwnership(c.Paths)
 	if err != nil {
+		result.Changes = append(result.Changes, RefreshChange{Action: "hook review failed", Name: "hooks", Message: "could not read hook ownership, so active hooks were NOT reviewed and may be stale or changed: " + err.Error() + ". Fix or remove the ownership record, then run grimoire update again."})
 		return
 	}
 	var catalog *Catalog

@@ -106,6 +106,11 @@ func ReadHookSpec(path string) HookSpec {
 		}
 	}
 	if !closed {
+		// A file opening with a --- horizontal rule and no closing line that
+		// declares no activation key is storage-only prose, not malformed.
+		if len(values) == 0 {
+			return HookSpec{}
+		}
 		return HookSpec{Declared: true, Problem: "frontmatter is not closed with a --- line"}
 	}
 	spec := HookSpec{}
@@ -126,6 +131,11 @@ func ReadHookSpec(path string) HookSpec {
 	spec.Event = unquote(values["event"])
 	spec.Matcher = unquote(values["matcher"])
 	spec.Command = unquote(values["command"])
+	for _, field := range []struct{ name, raw string }{{"event", values["event"]}, {"matcher", values["matcher"]}, {"command", values["command"]}} {
+		if hasControlChar(field.raw) {
+			fail("%s contains a control character (below 0x20 or 0x7f), which is not allowed", field.name)
+		}
+	}
 	if spec.Event == "" {
 		fail("event is required when hook frontmatter is declared")
 	} else if strings.ContainsAny(spec.Event, " \t,") {
@@ -165,6 +175,15 @@ func ReadHookSpec(path string) HookSpec {
 		}
 	}
 	return spec
+}
+
+func hasControlChar(value string) bool {
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func unquote(value string) string {
