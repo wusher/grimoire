@@ -137,12 +137,16 @@ func (c *CLI) maybeAutofetch(repositories []string) {
 // background fetch fails instead of waiting for a person. GIT_TERMINAL_PROMPT
 // only covers git's own prompts; ssh asks for host keys and passwords itself,
 // so ssh runs in BatchMode unless the user chose their own ssh command through
-// GIT_SSH_COMMAND or core.sshCommand, which is kept as is.
+// GIT_SSH_COMMAND, GIT_SSH or core.sshCommand, which is kept as is. GIT_SSH
+// matters because git prefers GIT_SSH_COMMAND over it, so injecting the default
+// would silently replace a user's ssh program (for example plink on Windows).
 func autofetchEnv(env []string, repository string) []string {
 	userSSH := false
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "GIT_SSH_COMMAND=") && len(entry) > len("GIT_SSH_COMMAND=") {
-			userSSH = true
+		for _, key := range []string{"GIT_SSH_COMMAND=", "GIT_SSH="} {
+			if strings.HasPrefix(entry, key) && len(entry) > len(key) {
+				userSSH = true
+			}
 		}
 	}
 	if !userSSH {

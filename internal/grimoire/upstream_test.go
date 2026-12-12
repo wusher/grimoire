@@ -192,6 +192,29 @@ func TestAutofetchEnvDisablesPromptsAndKeepsUserSSH(t *testing.T) {
 		t.Fatalf("user GIT_SSH_COMMAND replaced: %q", v)
 	}
 
+	env = autofetchEnv([]string{"GIT_SSH=/opt/plink.exe"}, plain)
+	if v, _ := envValue(env, "GIT_SSH"); v != "/opt/plink.exe" {
+		t.Fatalf("user GIT_SSH replaced: %q", v)
+	}
+	if v, found := envValue(env, "GIT_SSH_COMMAND"); found {
+		t.Fatalf("GIT_SSH_COMMAND injected over GIT_SSH: %q", v)
+	}
+	if v, _ := envValue(env, "GIT_TERMINAL_PROMPT"); v != "0" {
+		t.Fatalf("GIT_TERMINAL_PROMPT = %q", v)
+	}
+
+	for _, blank := range [][]string{{"GIT_SSH="}, {"GIT_SSH=", "GIT_SSH_COMMAND="}} {
+		env = autofetchEnv(blank, plain)
+		if v, _ := envValue(env, "GIT_SSH_COMMAND"); v != "ssh -o BatchMode=yes" {
+			t.Fatalf("blank %v: GIT_SSH_COMMAND = %q", blank, v)
+		}
+	}
+
+	env = autofetchEnv([]string{"GIT_SSH=/opt/plink.exe", "GIT_SSH_COMMAND=ssh -i /my/key"}, plain)
+	if v, _ := envValue(env, "GIT_SSH_COMMAND"); v != "ssh -i /my/key" {
+		t.Fatalf("GIT_SSH_COMMAND with GIT_SSH replaced: %q", v)
+	}
+
 	if out, err := exec.Command("git", "-C", plain, "config", "core.sshCommand", "ssh -F /my/config").CombinedOutput(); err != nil {
 		t.Fatalf("config: %v %s", err, out)
 	}
