@@ -83,10 +83,17 @@ func (b CatalogBrowser) Browse(skills []Skill) error {
 				return nil
 			}
 		case "up":
-			cursor = max(0, cursor-1)
+			if !detail {
+				cursor = max(0, cursor-1)
+			}
 		case "down":
-			cursor++
+			if !detail {
+				cursor++
+			}
 		default:
+			if detail {
+				continue
+			}
 			var changed bool
 			query, changed = editCatalogQuery(query, key)
 			if changed {

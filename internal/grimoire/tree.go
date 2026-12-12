@@ -24,7 +24,7 @@ func NewSkillTree(skills []Skill) SkillTree {
 	multipleRepositories := multipleSkillRepositories(skills)
 	held := map[string]bool{}
 	for _, skill := range skills {
-		if group := skillGroupKey(skill, multipleRepositories); group != "" {
+		if group := treeGroupKey(skill, multipleRepositories); group != "" {
 			held[group] = true
 		}
 	}
@@ -41,7 +41,7 @@ func (t SkillTree) GroupNames() []string { return append([]string(nil), t.groups
 func (t SkillTree) Rows(query string, open map[string]bool) []PickerRow {
 	byGroup := map[string][]Skill{}
 	for _, skill := range t.skills {
-		group := skillGroupKey(skill, t.multipleRepositories)
+		group := treeGroupKey(skill, t.multipleRepositories)
 		byGroup[group] = append(byGroup[group], skill)
 	}
 	names := append([]string(nil), t.groups...)
@@ -70,7 +70,7 @@ func (t SkillTree) Rows(query string, open map[string]bool) []PickerRow {
 		rows = append(rows, PickerRow{
 			Group:       true,
 			Name:        group,
-			Description: fmt.Sprintf("%d skill%s", len(found), plural(len(found))),
+			Description: resourceCountLabel(found),
 			Skills:      found,
 			Open:        shown,
 		})
@@ -98,6 +98,33 @@ func skillRow(skill Skill) PickerRow {
 		}
 	}
 	return PickerRow{Name: name, Description: description, Skills: []Skill{skill}}
+}
+
+// treeGroupKey keeps hook groups apart from skill groups that share a name.
+func treeGroupKey(skill Skill, multipleRepositories bool) string {
+	group := skillGroupKey(skill, multipleRepositories)
+	if group != "" && skill.Kind == HookKind {
+		return "hook:" + group
+	}
+	return group
+}
+
+// resourceCountLabel counts skills and hooks separately: "2 skills, 1 hook".
+func resourceCountLabel(resources []Skill) string {
+	hooks := 0
+	for _, resource := range resources {
+		if resource.Kind == HookKind {
+			hooks++
+		}
+	}
+	skills := len(resources) - hooks
+	switch {
+	case hooks == 0:
+		return fmt.Sprintf("%d skill%s", skills, plural(skills))
+	case skills == 0:
+		return fmt.Sprintf("%d hook%s", hooks, plural(hooks))
+	}
+	return fmt.Sprintf("%d skill%s, %d hook%s", skills, plural(skills), hooks, plural(hooks))
 }
 
 func plural(count int) string {
