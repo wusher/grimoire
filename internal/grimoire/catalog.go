@@ -15,6 +15,8 @@ type Catalog struct {
 	Homes   []string
 	Skills  []Skill
 	TooDeep []string
+	// Unsafe lists hook sources skipped because they failed use-time validation.
+	Unsafe  []string
 	Clashes map[string][]Skill
 }
 
@@ -84,6 +86,10 @@ func loadCatalog(paths Paths) (Catalog, error) {
 				dir := filepath.Join(binding.Path, rel)
 				exists, markerErr := resourceMarker(filepath.Join(dir, selection.kind.Marker()), selection.kind)
 				if markerErr != nil {
+					if selection.kind == HookKind {
+						catalog.Unsafe = append(catalog.Unsafe, fmt.Sprintf("%s: %v", dir, markerErr))
+						continue
+					}
 					return Catalog{}, fmt.Errorf("read %s %s: %w", selection.kind.Name(), dir, markerErr)
 				}
 				if !exists {
@@ -91,7 +97,8 @@ func loadCatalog(paths Paths) (Catalog, error) {
 				}
 				if selection.kind == HookKind {
 					if err := validateHookSelection(binding.Path, rel, true); err != nil {
-						return Catalog{}, fmt.Errorf("read hook %s: %w", dir, err)
+						catalog.Unsafe = append(catalog.Unsafe, fmt.Sprintf("%s: %v", dir, err))
+						continue
 					}
 				}
 				catalog.Skills = append(catalog.Skills, readResource(dir, binding.Path, selection.homes, selection.kind))
@@ -115,6 +122,10 @@ func (c *Catalog) walkAll(root string, kind ResourceKind, homes []string) error 
 		}
 		exists, markerErr := resourceMarker(path, kind)
 		if markerErr != nil {
+			if kind == HookKind {
+				c.Unsafe = append(c.Unsafe, fmt.Sprintf("%s: %v", filepath.Dir(path), markerErr))
+				return nil
+			}
 			return markerErr
 		}
 		if !exists {
@@ -128,7 +139,8 @@ func (c *Catalog) walkAll(root string, kind ResourceKind, homes []string) error 
 					return relErr
 				}
 				if err := validateHookSelection(filepath.Dir(root), rel, true); err != nil {
-					return err
+					c.Unsafe = append(c.Unsafe, fmt.Sprintf("%s: %v", dir, err))
+					return nil
 				}
 			}
 			c.Skills = append(c.Skills, readResource(dir, filepath.Dir(root), homes, kind))

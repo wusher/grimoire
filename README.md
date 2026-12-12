@@ -6,10 +6,13 @@ Grimoire finds agent skills and hook folders in Git repositories, keeps the
 ones you choose in one catalog, and links them into familiar-specific storage
 for Claude Code, OpenCode, Codex, or the shared global location.
 
-A skill is any folder that contains a `SKILL.md`. The source folders stay in
+A skill is any folder that contains a `SKILL.md` (a symlinked `SKILL.md` is
+still followed, as in earlier releases). The source folders stay in
 their repositories. A hook is a folder below the repository's top-level
 `hooks/` directory containing a regular, non-symlink `HOOK.md`; nested groups
-below `hooks/` are supported. Grimoire only manages selections and symlinks.
+below `hooks/` are supported. A hook folder with a symlinked or non-regular
+`HOOK.md` is skipped with a diagnostic; other skills and hooks are still found.
+Grimoire only manages selections and symlinks.
 
 `HOOK.md` and each familiar's `hooks/` folder are **Grimoire storage
 conventions**, not a portable agent hook standard. Beyond requiring a regular
@@ -439,13 +442,22 @@ $ grimoire index --refresh
 
 ### `grimoire where [RESOURCE]`
 
-Prints locations as plain tab-separated `key=value` lines. It works from any
-directory and changes nothing.
+Prints locations. It works from any directory and changes nothing. In rich
+mode the no-argument page has three sections: **Grimoire** (config, bindings and
+catalog paths, plus `GRIMOIRE_HOME` and `GRIMOIRE_OUTPUT` when set), **Familiars** (each familiar's `skills/` and `hooks/` homes, with
+any `GRIMOIRE_<FAMILIAR>_HOME` override shown on that familiar's entry) and
+**Repositories** (bound repositories, or "none bound"). In boring mode, and for
+a resource, it prints plain tab-separated `key=value` lines.
+
+With nothing bound, `grimoire where` still exits 0 and shows an empty
+Repositories section (boring mode prints no `repo=` lines).
 
 With no argument it prints the Grimoire config, bindings and catalog skills and
-hooks paths, each familiar's `skills/` and `hooks/` homes with an `active=`
-marker, any `GRIMOIRE_*` environment overrides that are set, and each bound
-repository path. With a resource it prints the source folder, the
+hooks paths, any global `GRIMOIRE_HOME`, `GRIMOIRE_REPO` or `GRIMOIRE_OUTPUT`
+overrides that are set (`env=NAME` and `value=` rows), each familiar's
+`skills/` and `hooks/` homes with an `active=` marker, and each bound
+repository path. A set `GRIMOIRE_<FAMILIAR>_HOME` appears on that familiar's own
+line as `env=GRIMOIRE_CLAUDE_HOME=/x`, not as a global row. With a resource it prints the source folder, the
 `SKILL.md` or `HOOK.md` path, the catalog link, and each familiar's installed
 link or `not installed`.
 
@@ -459,7 +471,7 @@ $ grimoire where familiar claude
 
 `--source` prints only the source folder, for use in scripts such as
 `cd "$(grimoire where --source alpha)"`. `familiar NAME` prints both homes of
-one familiar.
+one familiar, including its `env=` override when set.
 
 ### `grimoire toc`
 
