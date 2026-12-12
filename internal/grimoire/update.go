@@ -2,7 +2,11 @@ package grimoire
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -17,25 +21,166 @@ type ChangedResource struct {
 }
 
 // checkRepository fetches and describes the pending update. It changes
-// neither the worktree nor any link or binding.
-func checkRepository(repository BoundRepository) RefreshResult {
+// neither the worktree nor any link or binding. Like a real update it finds a
+// repository folder that moved beside the bound path and previews the
+// renames, moves and link repairs the update would make.
+func checkRepository(paths Paths, repository BoundRepository) RefreshResult {
+	original := repository.Path
+	var changes []RefreshChange
+	catalog := map[string]bool{} // catalog links to repair, counted once per link
+	info, statErr := os.Stat(repository.Path)
+	pathExists := statErr == nil && info.IsDir()
+	identityMismatch := pathExists && repository.Identity != "" && repositoryIdentity(repository.Path) != repository.Identity
+	if !pathExists || identityMismatch {
+		if moved := findMovedRepository(repository); moved != "" && paths.Repo == "" {
+			changes = append(changes, RefreshChange{Action: "would move", Message: fmt.Sprintf("binding and catalog links from %s", shortPath(original, paths.Home))})
+			changes = append(changes, previewMovedLinks(paths, repository, moved, catalog)...)
+			repository.Path = moved
+		} else if identityMismatch {
+			return RefreshResult{Repo: original, Status: RefreshFailed, Message: "configured folder has a different repository identity; left alone"}
+		}
+	}
 	before, target, early := fetchRepository(repository.Path, func(before, target string) error {
 		return preflightHookUpdate(repository, before, target)
 	})
 	if early != nil {
+		early.Changes = append(append(changes, early.Changes...), catalogChange(catalog)...)
 		return *early
 	}
 	result := RefreshResult{Repo: repository.Path, Status: CurrentBranch, Message: "already up to date", before: before, after: before}
+	result.Changes = changes
 	if before != target {
-		if _, err := gitOutput(repository.Path, "merge-base", "--is-ancestor", before, target); err != nil {
-			return RefreshResult{Repo: repository.Path, Status: RefreshFailed, Message: "not fast-forward; left alone", before: before}
+		// Local ahead of upstream: the target is already contained in HEAD,
+		// so there is nothing to pull and the result stays "up to date".
+		ahead, err := gitIsAncestor(repository.Path, target, before)
+		if err != nil {
+			return gitCheckFailure(repository.Path, before, err)
 		}
-		result.Status = Pulled
-		result.Message = fmt.Sprintf("would update %s to %s", shortRevision(before), shortRevision(target))
-		result.after = target
-		describeUpdate(&result, repository, before, target)
+		if !ahead {
+			behind, err := gitIsAncestor(repository.Path, before, target)
+			if err != nil {
+				return gitCheckFailure(repository.Path, before, err)
+			}
+			if !behind {
+				return RefreshResult{Repo: repository.Path, Status: RefreshFailed, Message: "not fast-forward; left alone", before: before}
+			}
+			result.Status = Pulled
+			result.Message = fmt.Sprintf("would update %s to %s", shortRevision(before), shortRevision(target))
+			result.after = target
+			describeUpdate(&result, repository, before, target)
+		}
 	}
+	from := repository.Revision
+	if from == "" {
+		from = before
+	}
+	if from != "" && result.after != "" && from != result.after {
+		if _, err := gitOutput(repository.Path, "merge-base", "--is-ancestor", from, result.after); err == nil {
+			result.Changes = append(result.Changes, previewRenames(paths, repository, skillRenames(repository.Path, from, result.after), catalog)...)
+		}
+	}
+	result.Changes = append(result.Changes, catalogChange(catalog)...)
 	return result
+}
+
+// gitIsAncestor reports whether ancestor is an ancestor of descendant. Only
+// git's exit status 1 means "no"; any other failure is returned as an error.
+func gitIsAncestor(repository, ancestor, descendant string) (bool, error) {
+	_, err := gitOutput(repository, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+func gitCheckFailure(repository, before string, err error) RefreshResult {
+	return RefreshResult{Repo: repository, Status: RefreshFailed, Message: "cannot compare with upstream; left alone: " + err.Error(), before: before}
+}
+
+// previewMovedLinks reports, without writing, the installed and catalog links
+// a repository move would repoint.
+func previewMovedLinks(paths Paths, repository BoundRepository, moved string, catalog map[string]bool) []RefreshChange {
+	ownership, _ := configuredOwnership(paths)
+	var changes []RefreshChange
+	for _, resource := range repositoryResources(repository) {
+		oldSource, newSource := filepath.Join(repository.Path, resource.path), filepath.Join(moved, resource.path)
+		if renamed, err := installedResourceRenames(paths, ownership, oldSource, newSource, resource.kind); err == nil {
+			for _, change := range installedRenameChanges(renamed, paths.Home) {
+				change.Action = "would repair"
+				changes = append(changes, change)
+			}
+		}
+		link := filepath.Join(paths.CatalogRoot(resource.kind), filepath.Base(resource.path))
+		if target, err := os.Readlink(link); err != nil || !samePath(resolveLink(link, target), newSource) {
+			catalog[resource.kind.Name()+"\x00"+filepath.Base(resource.path)] = true
+		}
+	}
+	return changes
+}
+
+// catalogChange reports the distinct catalog links a check would repair.
+func catalogChange(catalog map[string]bool) []RefreshChange {
+	if len(catalog) == 0 {
+		return nil
+	}
+	return []RefreshChange{{Action: "would repair", Message: fmt.Sprintf("%d catalog link%s", len(catalog), plural(len(catalog)))}}
+}
+
+// previewRenames mirrors repairRepositoryBinding for bound skills and hooks
+// the update renames, but only describes the outcome.
+func previewRenames(paths Paths, repository BoundRepository, renames map[string]string, catalog map[string]bool) []RefreshChange {
+	if len(renames) == 0 {
+		return nil
+	}
+	ownership, _ := configuredOwnership(paths)
+	// skillRenames yields native paths; bindings store slash paths. Compare
+	// and display slash paths so nested renames match on Windows too.
+	slashRenames := make(map[string]string, len(renames))
+	for from, to := range renames {
+		slashRenames[filepath.ToSlash(from)] = filepath.ToSlash(to)
+	}
+	var changes []RefreshChange
+	for _, resource := range repositoryResources(repository) {
+		oldRel, kind := resource.path, resource.kind
+		key := filepath.ToSlash(filepath.Clean(oldRel))
+		if kind == HookKind {
+			clean, err := validateHookRelative(oldRel)
+			if err != nil {
+				continue
+			}
+			oldRel, key = clean, "hook:"+clean
+		}
+		newRel, ok := slashRenames[key]
+		if !ok {
+			continue
+		}
+		oldRel = filepath.ToSlash(oldRel)
+		oldName, newName := path.Base(oldRel), path.Base(newRel)
+		if oldName == newName {
+			changes = append(changes, RefreshChange{Action: "would move", Name: oldName, Message: fmt.Sprintf("%s from %s to %s", kind.Name(), oldRel, newRel)})
+		} else {
+			message := "to " + newName
+			if kind == HookKind {
+				message = "hook to " + newName
+			}
+			changes = append(changes, RefreshChange{Action: "would rename", Name: oldName, Message: message})
+		}
+		oldSource, newSource := filepath.Join(repository.Path, oldRel), filepath.Join(repository.Path, newRel)
+		if renamed, err := installedResourceRenames(paths, ownership, oldSource, newSource, kind); err == nil {
+			for _, change := range installedRenameChanges(renamed, paths.Home) {
+				change.Action = "would repair"
+				changes = append(changes, change)
+			}
+		}
+		if _, err := os.Lstat(filepath.Join(paths.CatalogRoot(kind), oldName)); err == nil {
+			catalog[kind.Name()+"\x00"+oldName] = true
+		}
+	}
+	return changes
 }
 
 // describeUpdate records the commit range, count and changed bound resources.
@@ -121,11 +266,14 @@ func resourceMembership(repository BoundRepository, before, after string) ([]Dis
 	renamedTo := map[string]bool{}
 	renamedFrom := map[string]bool{}
 	for from, to := range skillRenames(repository.Path, before, after) {
+		// skillRenames yields native paths; the resource and bound sets use
+		// slash paths, so normalize or nested renames miss on Windows.
+		to = filepath.ToSlash(to)
 		if rel, hook := strings.CutPrefix(from, "hook:"); hook {
-			renamedFrom["hook\x00"+rel] = true
+			renamedFrom["hook\x00"+filepath.ToSlash(rel)] = true
 			renamedTo["hook\x00"+to] = true
 		} else {
-			renamedFrom["skill\x00"+rel] = true
+			renamedFrom["skill\x00"+filepath.ToSlash(from)] = true
 			renamedTo["skill\x00"+to] = true
 		}
 	}

@@ -8,14 +8,18 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
 // autofetchInterval is the least time between automatic fetches of one repository.
 const autofetchInterval = 24 * time.Hour
 
-// autofetchTimeout bounds one automatic fetch so a dead remote cannot hang index or toc.
-const autofetchTimeout = 20 * time.Second
+// autofetchTimeout bounds the TOTAL time automatic fetches may delay index or
+// toc. Stale repositories are fetched in parallel under this one deadline, so
+// many unresponsive remotes cost at most this long, not this long each.
+var autofetchTimeout = 2 * time.Second
 
 // UpstreamState is the cached view of a repository's upstream. Computing it
 // never touches the network: it reads local refs and the FETCH_HEAD mtime.
@@ -107,17 +111,50 @@ func (c *CLI) maybeAutofetch(repositories []string) {
 		return
 	}
 	now := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), autofetchTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, repository := range repositories {
-		if state := UpstreamStatus(repository); autofetchDue(state, now) {
-			ctx, cancel := context.WithTimeout(context.Background(), autofetchTimeout)
+		state := UpstreamStatus(repository)
+		if !autofetchDue(state, now) {
+			continue
+		}
+		wg.Add(1)
+		go func(repository string, state UpstreamState) {
+			defer wg.Done()
 			command := exec.CommandContext(ctx, "git", "-C", repository, "fetch", "--quiet")
-			command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+			command.Env = autofetchEnv(os.Environ(), repository)
+			command.WaitDelay = 500 * time.Millisecond
 			if command.Run() != nil {
 				restoreFetchTime(repository, state.Fetched)
 			}
-			cancel()
+		}(repository, state)
+	}
+	wg.Wait()
+}
+
+// autofetchEnv returns env with every credential prompt switched off, so a
+// background fetch fails instead of waiting for a person. GIT_TERMINAL_PROMPT
+// only covers git's own prompts; ssh asks for host keys and passwords itself,
+// so ssh runs in BatchMode unless the user chose their own ssh command through
+// GIT_SSH_COMMAND or core.sshCommand, which is kept as is.
+func autofetchEnv(env []string, repository string) []string {
+	userSSH := false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "GIT_SSH_COMMAND=") && len(entry) > len("GIT_SSH_COMMAND=") {
+			userSSH = true
 		}
 	}
+	if !userSSH {
+		if out, err := gitOutput(repository, "config", "--get", "core.sshCommand"); err == nil && out != "" {
+			userSSH = true
+		}
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never")
+	if !userSSH {
+		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	}
+	return env
 }
 
 // upstreamLines returns one "path\tstatus" pair per repository that has an upstream.
@@ -149,15 +186,21 @@ func catalogRepositories(skills []Skill) []string {
 // restoreFetchTime puts back the FETCH_HEAD mtime after a failed fetch, which
 // git truncates, so a failure never looks like a fresh fetch.
 func restoreFetchTime(repository string, when time.Time) {
-	if when.IsZero() {
-		return
-	}
 	path, err := gitOutput(repository, "rev-parse", "--git-path", "FETCH_HEAD")
 	if err != nil {
 		return
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(repository, path)
+	}
+	if when.IsZero() {
+		// There was no FETCH_HEAD before the fetch, so the one a failed fetch
+		// left behind is empty and its fresh mtime would hide the repository
+		// from autofetch for a day. Remove it.
+		if info, err := os.Stat(path); err == nil && info.Size() == 0 {
+			_ = os.Remove(path)
+		}
+		return
 	}
 	_ = os.Chtimes(path, when, when)
 }
