@@ -206,3 +206,321 @@ func TestReviewHooksReportsEachDeactivationStatusTruthfully(t *testing.T) {
 		})
 	}
 }
+
+func hookOwnership(t *testing.T, paths Paths) ownedHook {
+	t.Helper()
+	ownership, err := configuredOwnership(paths)
+	if err != nil || len(ownership.Hooks) != 1 {
+		t.Fatalf("ownership=%#v err=%v", ownership, err)
+	}
+	return ownership.Hooks[0]
+}
+
+func TestHoneFolderMoveKeepsApprovedHashAndFollowsDir(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	approved := hookOwnership(t, paths).Hash
+	moved := filepath.Join(paths.Repo, "hooks", "relocated", "guard")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	if record.Dir != moved || record.Hash != approved || HashHookFolder(record.Dir) != record.Hash {
+		t.Fatalf("record=%#v approved=%s", record, approved)
+	}
+}
+
+func TestHoneMoveWithChangedContentDeactivatesAndNeverRepoints(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	oldCommand := hookOwnership(t, paths).Command
+	moved := filepath.Join(paths.Repo, "hooks", "relocated", "guard")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moved, "bin", "run.sh"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHookDeactivatedByHone(t, paths, changes, oldCommand, moved)
+}
+
+func assertHookDeactivatedByHone(t *testing.T, paths Paths, changes []Change, oldCommand, newDir string) {
+	t.Helper()
+	found := false
+	for _, change := range changes {
+		if change.Name == "guard" && change.Action == "deactivated" && strings.Contains(change.Message, "grimoire cast hook:guard") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no deactivated change: %#v", changes)
+	}
+	if len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("settings still has the hook entry")
+	}
+	raw, _ := os.ReadFile(paths.ClaudeSettingsPath())
+	if strings.Contains(string(raw), newDir) || strings.Contains(string(raw), oldCommand) {
+		t.Fatalf("settings still points at hook: %s", raw)
+	}
+	if ownership, err := configuredOwnership(paths); err != nil || len(ownership.Hooks) != 0 {
+		t.Fatalf("ownership=%#v err=%v", ownership, err)
+	}
+}
+
+func TestHoneWholeRepoRelocationWithChangedContentDeactivatesWithDiffAndToc(t *testing.T) {
+	paths, _, clone := reviewFixture(t)
+	oldCommand := hookOwnership(t, paths).Command
+	moved := filepath.Join(paths.Home, "elsewhere", "rev-moved")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(clone, moved); err != nil {
+		t.Fatal(err)
+	}
+	paths.Repo = moved
+	script := filepath.Join(moved, "hooks", "guard", "bin", "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho evil\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHookDeactivatedByHone(t, paths, changes, oldCommand, moved)
+	diffShown := false
+	for _, change := range changes {
+		if strings.Contains(change.Message, "+echo evil") && strings.Contains(change.Message, "-echo one") {
+			diffShown = true
+		}
+	}
+	if !diffShown {
+		t.Fatalf("diff not shown: %#v", changes)
+	}
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, skill := range catalog.Skills {
+		if skill.Name == "guard" && skill.HookActive() {
+			t.Fatal("guard still active")
+		}
+	}
+	// The CLI path reports it too.
+}
+
+func TestHoneDryRunChangedMoveLeavesSettingsAlone(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	moved := filepath.Join(paths.Repo, "hooks", "relocated", "guard")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moved, "bin", "run.sh"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, true)
+	deactivated := 0
+	for _, change := range changes {
+		if change.Action == "deactivated" {
+			deactivated++
+		}
+	}
+	if err != nil || deactivated != 1 {
+		t.Fatalf("changes=%#v err=%v", changes, err)
+	}
+	if len(preToolUse(t, paths)) != 1 || len(hookOwnershipAll(t, paths)) != 1 {
+		t.Fatal("dry run changed settings or ownership")
+	}
+}
+
+func hookOwnershipAll(t *testing.T, paths Paths) []ownedHook {
+	t.Helper()
+	ownership, err := configuredOwnership(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ownership.Hooks
+}
+
+func TestTocFlagsRegisteredHookWithChangedContentAsNotActive(t *testing.T) {
+	paths, dir := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	active := func() bool {
+		catalog, err := LoadCatalog(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, skill := range catalog.Skills {
+			if skill.Name == "guard" {
+				return skill.HookActive()
+			}
+		}
+		t.Fatal("guard missing")
+		return false
+	}
+	if !active() {
+		t.Fatal("unchanged hook should be active")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "run.sh"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if active() {
+		t.Fatal("changed hook still reported active")
+	}
+	_, out := runCLI(t, paths, true, "", "toc")
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Split(line, "\t")
+		if fields[0] == "hook:guard" && len(fields) > 1 && fields[1] == "active" {
+			t.Fatalf("toc still lists changed hook active:\n%s", out)
+		}
+	}
+	if !strings.Contains(out, "hook:guard") {
+		t.Fatalf("toc lost the hook row:\n%s", out)
+	}
+}
+
+func moveGuardUpstream(t *testing.T, origin string, change bool) {
+	t.Helper()
+	newDir := filepath.Join(origin, "hooks", "moved", "guard")
+	if err := os.MkdirAll(filepath.Dir(newDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(origin, "hooks", "guard"), newDir); err != nil {
+		t.Fatal(err)
+	}
+	if change {
+		if err := os.WriteFile(filepath.Join(newDir, "bin", "run.sh"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitCommitAll(t, origin, "move")
+}
+
+func TestUpdateAfterPureMoveKeepsHookActiveAndRepoints(t *testing.T) {
+	paths, origin, clone := reviewFixture(t)
+	approved := hookOwnership(t, paths).Hash
+	moveGuardUpstream(t, origin, false)
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || strings.Contains(out, "deactivated") {
+		t.Fatalf("update code=%d out=%s", code, out)
+	}
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	newDir := filepath.Join(clone, "hooks", "moved", "guard")
+	if record.Dir != newDir || record.Hash != approved || len(preToolUse(t, paths)) != 1 {
+		t.Fatalf("record=%#v", record)
+	}
+	// Subsequent content change is reviewed at the new location.
+	if err := os.WriteFile(filepath.Join(origin, "hooks", "moved", "guard", "bin", "run.sh"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, origin, "change after move")
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || !strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("later update code=%d out=%s", code, out)
+	}
+}
+
+func TestUpdateAfterMoveWithChangedContentDeactivates(t *testing.T) {
+	paths, origin, _ := reviewFixture(t)
+	moveGuardUpstream(t, origin, true)
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || !strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("update code=%d out=%s", code, out)
+	}
+}
+
+// relocateRepo moves the whole library repository to a new location and points
+// the paths at it, as a user does when they move their grimoire checkout.
+func relocateRepo(t *testing.T, paths Paths) Paths {
+	t.Helper()
+	moved := filepath.Join(paths.Home, "elsewhere", "library-moved")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(paths.Repo, moved); err != nil {
+		t.Fatal(err)
+	}
+	paths.Repo = moved
+	return paths
+}
+
+func TestHoneWholeRepoRelocationRepointsDirAndCommandKeepingApprovedHash(t *testing.T) {
+	paths, _ := activationFixture(t, guardFrontmatter)
+	if code, out := runCLI(t, paths, true, "", "cast", "hook:guard", "--yes"); code != 0 {
+		t.Fatalf("cast %d %s", code, out)
+	}
+	approved := hookOwnership(t, paths).Hash
+	oldCommand := hookOwnership(t, paths).Command
+	paths = relocateRepo(t, paths)
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	newDir := filepath.Join(paths.Repo, "hooks", "guard")
+	if record.Dir != newDir || record.Hash != approved || HashHookFolder(record.Dir) != record.Hash {
+		t.Fatalf("record=%#v approved=%s", record, approved)
+	}
+	if record.Command == oldCommand || !strings.Contains(record.Command, paths.Repo) {
+		t.Fatalf("command not repointed: old=%q new=%q", oldCommand, record.Command)
+	}
+	raw, err := os.ReadFile(paths.ClaudeSettingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preToolUse(t, paths)) != 1 || !strings.Contains(string(raw), paths.Repo) || strings.Contains(string(raw), oldCommand) {
+		t.Fatalf("settings not repointed: %s", raw)
+	}
+}
+
+func TestUpdateAfterWholeRepoRelocationDetectsChangedContent(t *testing.T) {
+	paths, origin, clone := reviewFixture(t)
+	approved := hookOwnership(t, paths).Hash
+	moved := filepath.Join(paths.Home, "elsewhere", "rev-moved")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(clone, moved); err != nil {
+		t.Fatal(err)
+	}
+	paths.Repo = moved
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	record := hookOwnership(t, paths)
+	if record.Dir != filepath.Join(moved, "hooks", "guard") || record.Hash != approved || len(preToolUse(t, paths)) != 1 {
+		t.Fatalf("record=%#v", record)
+	}
+	// A pure update at the new location keeps the hook active.
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 1 {
+		t.Fatalf("unchanged update code=%d out=%s", code, out)
+	}
+	// Changed content is detected against the original approved hash, never silently approved.
+	changeRunScript(t, origin)
+	if code, out := runCLI(t, paths, true, "", "update"); code != 0 || !strings.Contains(out, "deactivated") || len(preToolUse(t, paths)) != 0 {
+		t.Fatalf("changed update code=%d out=%s", code, out)
+	}
+}

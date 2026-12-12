@@ -71,11 +71,33 @@ func (c *CLI) reviewHooks(result *RefreshResult) {
 	if err != nil {
 		return
 	}
+	var catalog *Catalog
 	for _, record := range ownership.Hooks {
-		if record.Hash == "" || record.Dir == "" || HashHookFolder(record.Dir) == record.Hash {
+		if record.Hash == "" || record.Dir == "" {
 			continue
 		}
-		rel, err := filepath.Rel(result.Repo, record.Dir)
+		dir := record.Dir
+		if _, statErr := os.Stat(dir); statErr != nil {
+			// The folder moved. Review it where it lives now; the approved
+			// hash is compared as-is, so a pure move stays active (hone will
+			// repoint Dir) while a move that changed content is deactivated.
+			if catalog == nil {
+				loaded, loadErr := LoadCatalog(c.Paths)
+				if loadErr != nil {
+					loaded = Catalog{}
+				}
+				catalog = &loaded
+			}
+			for _, skill := range catalog.Skills {
+				if skill.Kind == HookKind && skill.Name == record.Name && skill.Dir != "" {
+					dir = skill.Dir
+				}
+			}
+		}
+		if HashHookFolder(dir) == record.Hash {
+			continue
+		}
+		rel, err := filepath.Rel(result.Repo, dir)
 		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
 			continue
 		}

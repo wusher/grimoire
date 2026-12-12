@@ -78,8 +78,27 @@ func HookRegistered(paths Paths, skill Skill) bool {
 	if err != nil {
 		return false
 	}
-	_, match, err := doc.find(want, want.Command)
-	return err == nil && match != groupNone
+	registered := false
+	if _, match, err := doc.find(want, want.Command); err == nil && match != groupNone {
+		registered = true
+	} else if legacy := skill.legacyResolvedCommand(); legacy != "" && legacy != want.Command {
+		// Earlier releases registered the script path without shell quoting.
+		_, match, err := doc.find(want, legacy)
+		registered = err == nil && match != groupNone
+	}
+	if !registered {
+		return false
+	}
+	// A registered entry whose folder no longer matches the approved hash is
+	// not active: it was never reviewed in its current form.
+	if ownership, ownErr := configuredOwnership(paths); ownErr == nil {
+		for _, record := range ownership.Hooks {
+			if record.Name == skill.Name && record.Settings == want.Settings && record.Hash != "" && record.Hash != want.Hash {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // HookActive reports the registration state read when the catalog loaded.
@@ -301,6 +320,9 @@ func ActivateHook(paths Paths, skill Skill) ActivationResult {
 	if !ok {
 		return ActivationResult{Status: ActivationAbsent, Name: skill.Name, Message: "no Claude activation declared"}
 	}
+	if want.Hash == "" {
+		return activationBlocked(skill.Name, errors.New("hook folder could not be fully read to compute its review hash; fix its permissions and cast again"))
+	}
 	unlock, err := lockBindings(paths)
 	if err != nil {
 		return activationBlocked(skill.Name, err)
@@ -431,6 +453,16 @@ func DeactivateHook(paths Paths, skill Skill) ActivationResult {
 	return result
 }
 
+// hookFolderDiff shows uncommitted changes in a hook folder against its git
+// HEAD; it is empty when the folder is not in a repository or nothing differs.
+func hookFolderDiff(dir string) string {
+	out, err := gitOutput(dir, "diff", "--no-color", "HEAD", "--", ".")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimRight(out, "\n")
+}
+
 // repairHooks re-points owned entries whose hook folder moved. Entries the user
 // edited are reported and left alone. It mutates ownership and, unless dryRun,
 // settings.json; restore undoes the settings writes.
@@ -477,8 +509,39 @@ func repairHooks(catalog Catalog, ownership *ownershipState, dryRun bool) (chang
 			changes = append(changes, Change{Action: "released", Name: record.Name, Message: message, Home: home})
 			continue
 		}
+		// Never re-point an approved hook at content nobody reviewed: compare
+		// the hash of the folder at its new location to the approved hash first.
+		// On a mismatch the entry is removed (not repointed) and the user must
+		// cast again, which runs the normal hook review.
+		if record.Hash != "" && wanted.Dir != "" && HashHookFolder(wanted.Dir) != record.Hash {
+			if !dryRun {
+				if err := doc.removeGroup(record.Event, index); err != nil {
+					return changes, restore, err
+				}
+				if err := doc.save(); err != nil {
+					return changes, restore, err
+				}
+				docs = append(docs, doc)
+			}
+			ownership.removeHook(record.Name, record.Settings)
+			message := "hook folder changed since activation; not re-pointed"
+			if diff := hookFolderDiff(wanted.Dir); diff != "" {
+				message += ":\n" + diff
+			} else {
+				message += " (no diff available; review " + wanted.Dir + ")"
+			}
+			message += "\ndeactivated; run grimoire cast hook:" + record.Name + " to review and re-activate"
+			changes = append(changes, Change{Action: "deactivated", Name: record.Name, Message: message, Home: home})
+			continue
+		}
 		updated := record
 		updated.Command = command
+		// Follow the folder to its new home so the hook-review protection keeps
+		// watching it. The approved Hash is never recomputed: only a folder
+		// whose content still matches it (a pure move) reaches this point.
+		if wanted.Dir != "" {
+			updated.Dir = wanted.Dir
+		}
 		if !dryRun {
 			groups, groupErr := doc.groups(record.Event)
 			if groupErr != nil {
