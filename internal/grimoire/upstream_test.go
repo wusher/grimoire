@@ -161,3 +161,46 @@ func TestUpstreamStatusHandlesMissingRefsAndFetches(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAutofetchTotalBoundAcrossStaleUnresponsiveRemotes(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$3\" in fetch) exec sleep 30;; esac\nexec "+realGit(t)+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var repos []string
+	for _, name := range []string{"a", "b", "c", "d"} {
+		f := newUpdateRepo(t, paths, name)
+		gitFetchIn(t, f.clone)
+		ageFetchHead(t, f.clone, 3*24*time.Hour)
+		repos = append(repos, f.clone)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := autofetchTimeout
+	autofetchTimeout = 700 * time.Millisecond
+	defer func() { autofetchTimeout = old }()
+	cli := &CLI{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Paths: paths, Config: Config{Boring: true, Autofetch: true}}
+	start := time.Now()
+	cli.maybeAutofetch(repos)
+	elapsed := time.Since(start)
+	// Sequential would take 4 x 700ms = 2.8s; a total bound stays near one.
+	if elapsed > 1800*time.Millisecond {
+		t.Fatalf("autofetch took %v for 4 hung remotes; bound must be total, not per repo", elapsed)
+	}
+	// Failed fetches must keep the cached (stale) fetch time.
+	for _, r := range repos {
+		if age := time.Since(fetchTime(r)); age < 2*24*time.Hour {
+			t.Fatalf("%s looked freshly fetched after failure (age %v)", r, age)
+		}
+	}
+}
+
+func realGit(t *testing.T) string {
+	t.Helper()
+	p, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
