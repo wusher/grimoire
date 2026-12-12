@@ -121,11 +121,14 @@ func resourceMembership(repository BoundRepository, before, after string) ([]Dis
 	renamedTo := map[string]bool{}
 	renamedFrom := map[string]bool{}
 	for from, to := range skillRenames(repository.Path, before, after) {
+		// skillRenames yields native paths; the resource and bound sets use
+		// slash paths, so normalize or nested renames miss on Windows.
+		to = filepath.ToSlash(to)
 		if rel, hook := strings.CutPrefix(from, "hook:"); hook {
-			renamedFrom["hook\x00"+rel] = true
+			renamedFrom["hook\x00"+filepath.ToSlash(rel)] = true
 			renamedTo["hook\x00"+to] = true
 		} else {
-			renamedFrom["skill\x00"+rel] = true
+			renamedFrom["skill\x00"+filepath.ToSlash(from)] = true
 			renamedTo["skill\x00"+to] = true
 		}
 	}
