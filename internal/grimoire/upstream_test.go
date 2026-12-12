@@ -161,3 +161,105 @@ func TestUpstreamStatusHandlesMissingRefsAndFetches(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func envValue(env []string, key string) (string, bool) {
+	value, found := "", false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, key+"=") {
+			value, found = strings.TrimPrefix(entry, key+"="), true
+		}
+	}
+	return value, found
+}
+
+func TestAutofetchEnvDisablesPromptsAndKeepsUserSSH(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "repo")
+	initGit(t, plain)
+
+	env := autofetchEnv([]string{"PATH=/bin", "SSH_ASKPASS=/usr/bin/askpass"}, plain)
+	if v, _ := envValue(env, "GIT_SSH_COMMAND"); v != "ssh -o BatchMode=yes" {
+		t.Fatalf("default GIT_SSH_COMMAND = %q", v)
+	}
+	if v, ok := envValue(env, "SSH_ASKPASS"); !ok || v != "" {
+		t.Fatalf("SSH_ASKPASS = %q, %v", v, ok)
+	}
+	if v, _ := envValue(env, "GIT_TERMINAL_PROMPT"); v != "0" {
+		t.Fatalf("GIT_TERMINAL_PROMPT = %q", v)
+	}
+
+	env = autofetchEnv([]string{"GIT_SSH_COMMAND=ssh -i /my/key"}, plain)
+	if v, _ := envValue(env, "GIT_SSH_COMMAND"); v != "ssh -i /my/key" {
+		t.Fatalf("user GIT_SSH_COMMAND replaced: %q", v)
+	}
+
+	if out, err := exec.Command("git", "-C", plain, "config", "core.sshCommand", "ssh -F /my/config").CombinedOutput(); err != nil {
+		t.Fatalf("config: %v %s", err, out)
+	}
+	env = autofetchEnv([]string{}, plain)
+	if _, found := envValue(env, "GIT_SSH_COMMAND"); found {
+		t.Fatal("core.sshCommand must not be overridden by the default")
+	}
+}
+
+func TestAutofetchRunsSSHInBatchMode(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	gitFetchIn(t, f.clone)
+	ageFetchHead(t, f.clone, 3*24*time.Hour)
+	if out, err := exec.Command("git", "-C", f.clone, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git").CombinedOutput(); err != nil {
+		t.Fatalf("set-url: %v %s", err, out)
+	}
+	log := filepath.Join(t.TempDir(), "ssh.log")
+	script := filepath.Join(t.TempDir(), "fakessh")
+	body := "#!/bin/sh\necho \"args=$*\" >> '" + log + "'\nexit 255\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// The default command is "ssh -o BatchMode=yes"; put a fake ssh first on PATH.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_SSH_COMMAND", "")
+	os.Unsetenv("GIT_SSH_COMMAND")
+	runCLIWith(t, paths, Config{Boring: true, Autofetch: true}, "index")
+	data, _ := os.ReadFile(log)
+	if !strings.Contains(string(data), "-o BatchMode=yes") {
+		t.Fatalf("default ssh was not run in BatchMode: %q", data)
+	}
+
+	// An explicit user command is kept and BatchMode is not forced on it.
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	ageFetchHead(t, f.clone, 3*24*time.Hour)
+	t.Setenv("GIT_SSH_COMMAND", script)
+	runCLIWith(t, paths, Config{Boring: true, Autofetch: true}, "index")
+	data, _ = os.ReadFile(log)
+	if len(data) == 0 || strings.Contains(string(data), "BatchMode") {
+		t.Fatalf("user GIT_SSH_COMMAND not used as is: %q", data)
+	}
+}
+
+func TestFailedAutofetchWithoutFetchHeadStaysDue(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	f := newUpdateRepo(t, paths, "one")
+	head := filepath.Join(f.clone, ".git", "FETCH_HEAD")
+	if err := os.Remove(head); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(f.origin); err != nil {
+		t.Fatal(err)
+	}
+	runCLIWith(t, paths, Config{Boring: true, Autofetch: true}, "index")
+	if state := UpstreamStatus(f.clone); !state.Fetched.IsZero() || !autofetchDue(state, time.Now()) {
+		t.Fatalf("failed fetch left false freshness: fetched=%v", state.Fetched)
+	}
+	if _, err := os.Stat(head); err == nil {
+		t.Fatal("empty FETCH_HEAD left behind by failed fetch")
+	}
+}
