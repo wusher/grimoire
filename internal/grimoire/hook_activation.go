@@ -437,9 +437,11 @@ func DeactivateHook(paths Paths, skill Skill) ActivationResult {
 func repairHooks(catalog Catalog, ownership *ownershipState, dryRun bool) (changes []Change, restore func() error, err error) {
 	var docs []*settingsDoc
 	restore = func() error {
+		// Newest first: a later doc for the same settings path captured the
+		// file as left by an earlier one, so undo must run in reverse.
 		var errs []error
-		for _, doc := range docs {
-			errs = append(errs, doc.restore())
+		for i := len(docs) - 1; i >= 0; i-- {
+			errs = append(errs, docs[i].restore())
 		}
 		return errors.Join(errs...)
 	}
