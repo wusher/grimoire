@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -136,10 +137,16 @@ func previewRenames(paths Paths, repository BoundRepository, renames map[string]
 		return nil
 	}
 	ownership, _ := configuredOwnership(paths)
+	// skillRenames yields native paths; bindings store slash paths. Compare
+	// and display slash paths so nested renames match on Windows too.
+	slashRenames := make(map[string]string, len(renames))
+	for from, to := range renames {
+		slashRenames[filepath.ToSlash(from)] = filepath.ToSlash(to)
+	}
 	var changes []RefreshChange
 	for _, resource := range repositoryResources(repository) {
 		oldRel, kind := resource.path, resource.kind
-		key := filepath.Clean(oldRel)
+		key := filepath.ToSlash(filepath.Clean(oldRel))
 		if kind == HookKind {
 			clean, err := validateHookRelative(oldRel)
 			if err != nil {
@@ -147,11 +154,12 @@ func previewRenames(paths Paths, repository BoundRepository, renames map[string]
 			}
 			oldRel, key = clean, "hook:"+clean
 		}
-		newRel, ok := renames[key]
+		newRel, ok := slashRenames[key]
 		if !ok {
 			continue
 		}
-		oldName, newName := filepath.Base(oldRel), filepath.Base(newRel)
+		oldRel = filepath.ToSlash(oldRel)
+		oldName, newName := path.Base(oldRel), path.Base(newRel)
 		if oldName == newName {
 			changes = append(changes, RefreshChange{Action: "would move", Name: oldName, Message: fmt.Sprintf("%s from %s to %s", kind.Name(), oldRel, newRel)})
 		} else {

@@ -165,3 +165,20 @@ func TestUpdateCheckMissingFolderWithoutMoveStillFails(t *testing.T) {
 		t.Fatalf("out=%s", out)
 	}
 }
+
+// A rename map from skillRenames carries native separators. previewRenames
+// must match it against slash-form bindings and print slash paths.
+func TestPreviewRenamesMatchesNativeSeparatorsForNestedSkill(t *testing.T) {
+	paths := testPaths(t)
+	repository := BoundRepository{Path: filepath.Join(paths.Home, "repo"), Skills: []string{"team/foo"}}
+	renames := map[string]string{filepath.FromSlash("team/foo"): filepath.FromSlash("team/bar")}
+	changes := previewRenames(paths, repository, renames, map[string]bool{})
+	if len(changes) != 1 || changes[0].Action != "would rename" || changes[0].Name != "foo" || changes[0].Message != "to bar" {
+		t.Fatalf("changes = %#v", changes)
+	}
+	renames = map[string]string{filepath.FromSlash("team/foo"): filepath.FromSlash("other/foo")}
+	changes = previewRenames(paths, repository, renames, map[string]bool{})
+	if len(changes) != 1 || !strings.Contains(changes[0].Message, "from team/foo to other/foo") {
+		t.Fatalf("moved changes = %#v", changes)
+	}
+}
