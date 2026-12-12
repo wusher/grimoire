@@ -1744,3 +1744,60 @@ func mustOwnership(t *testing.T, paths Paths) ownershipState {
 	}
 	return state
 }
+
+func TestHookDiscoverySkipsBadMarkerWithDiagnosticAndKeepsGoodResources(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	repository := filepath.Join(paths.Home, "repo")
+	initGit(t, repository)
+	skillDir := makeSkillIn(t, repository, "", "good-skill", "skill")
+	hookDir := makeHookIn(t, repository, "", "good-hook", "hook")
+	badDir := filepath.Join(repository, "hooks", "bad-hook")
+	if err := os.MkdirAll(badDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(paths.Home, "external-hook.md")
+	if err := os.WriteFile(external, []byte("---\nname: bad-hook\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(badDir, "HOOK.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	// A hook later in the walk order than the bad one must still be found.
+	laterDir := makeHookIn(t, repository, "", "zz-later-hook", "hook")
+
+	root, resources, diagnostics, err := DiscoverRepositoryResourcesWithDiagnostics(paths, repository)
+	if err != nil || !samePath(root, repository) {
+		t.Fatalf("discovery root=%s error=%v", root, err)
+	}
+	if len(resources) != 3 {
+		t.Fatalf("resources=%#v", resources)
+	}
+	found := map[string]bool{}
+	for _, resource := range resources {
+		found[resource.identity()] = true
+	}
+	for _, want := range []Skill{{Kind: SkillKind, Dir: skillDir}, {Kind: HookKind, Dir: hookDir}, {Kind: HookKind, Dir: laterDir}} {
+		if !found[want.identity()] {
+			t.Fatalf("missing %s in %#v", want.Dir, resources)
+		}
+	}
+	if found[(Skill{Kind: HookKind, Dir: badDir}).identity()] {
+		t.Fatalf("symlinked hook marker was discovered: %#v", resources)
+	}
+	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0], "hooks/bad-hook") || !strings.Contains(diagnostics[0], "regular non-symlink") {
+		t.Fatalf("diagnostics=%#v", diagnostics)
+	}
+	// The released APIs keep discovering everything else without error.
+	if _, plain, err := DiscoverRepositoryResources(paths, repository); err != nil || len(plain) != 3 {
+		t.Fatalf("plain discovery=%#v error=%v", plain, err)
+	}
+	result := BindLibrary(paths, repository)
+	if !result.OK() {
+		t.Fatalf("bind library = %#v", result)
+	}
+	joined := strings.Join(result.Warnings, "\n")
+	if !strings.Contains(joined, "skipped hook hooks/bad-hook") {
+		t.Fatalf("bind warnings missing diagnostic: %#v", result.Warnings)
+	}
+}

@@ -6,10 +6,13 @@ Grimoire finds agent skills and hook folders in Git repositories, keeps the
 ones you choose in one catalog, and links them into familiar-specific storage
 for Claude Code, OpenCode, Codex, or the shared global location.
 
-A skill is any folder that contains a `SKILL.md`. The source folders stay in
+A skill is any folder that contains a `SKILL.md` (a symlinked `SKILL.md` is
+still followed, as in earlier releases). The source folders stay in
 their repositories. A hook is a folder below the repository's top-level
 `hooks/` directory containing a regular, non-symlink `HOOK.md`; nested groups
-below `hooks/` are supported. Grimoire only manages selections and symlinks.
+below `hooks/` are supported. A hook folder with a symlinked or non-regular
+`HOOK.md` is skipped with a diagnostic; other skills and hooks are still found.
+Grimoire only manages selections and symlinks.
 
 `HOOK.md` and each familiar's `hooks/` folder are **Grimoire storage
 conventions**, not a portable agent hook standard. Beyond requiring a regular

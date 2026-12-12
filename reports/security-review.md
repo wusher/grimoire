@@ -5,29 +5,36 @@
 Reviewed repository skill discovery, explicit binding, and installation while
 implementing the compound CLI `bind` operation.
 
-## Finding: symlinked skill manifests
+## Finding: symlinked hook markers
 
 **Severity:** Medium
 
-`DiscoverRepositorySkills`, `selectedPaths`, and `validateInstallSource`
-previously used checks that followed `SKILL.md` symlinks. A repository could
-therefore present an external regular file as its skill manifest. This crossed
-the expected repository skill boundary and allowed stale or crafted `Skill`
-values to reach installation.
+Hook discovery, `selectedPaths`, and `validateInstallSource` could follow a
+`HOOK.md` symlink, letting a repository present an external regular file as a
+hook manifest. This crossed the expected repository boundary.
 
 ## Resolution
 
-- Discovery now ignores `SKILL.md` entries that are not regular files.
-- Explicit binding rejects a skill unless its `SKILL.md` is a regular,
-  non-symlink file.
-- Installation performs the same non-following validation before any link or
-  ownership mutation.
-- A regression test creates a `SKILL.md` symlink to an external file and proves
-  that it is neither discovered, bound, nor installed.
+- Hook markers must be regular, non-symlink files (`resourceMarker` uses
+  `os.Lstat` for hooks). Hook path components are validated the same way.
+- Repository hook discovery skips an invalid hook marker with a reported
+  diagnostic (`skipped hook <path>: ...`). It does not abort the repository
+  walk, so good skills and hooks are still discovered. `grimoire bind` prints
+  the diagnostics and `BindLibrary` returns them as warnings.
+- Regression tests cover a symlinked `HOOK.md` mixed with good skills and
+  hooks, and a symlinked hook path.
+
+## Note: symlinked skill manifests (legacy behavior retained)
+
+`SKILL.md` symlinks are **not** rejected. `resourceMarker` follows them with
+`os.Stat`, and skills keep the released behavior: a symlinked `SKILL.md` is
+discovered, bound, and installed
+(`TestSymlinkedSkillManifestRetainsLegacyCompatibility`). Treat the target of a
+symlinked skill manifest as repository-controlled content; an earlier version
+of this report incorrectly claimed such manifests were rejected.
 
 The source directory itself may still be reached through a repository path as
-allowed by the existing contract; this review only establishes the manifest
-boundary needed by the implemented bind/cast flow.
+allowed by the existing contract.
 
 ## Residual risks
 

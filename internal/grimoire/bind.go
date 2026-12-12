@@ -42,18 +42,28 @@ func (r BindResult) OK() bool { return r.Status != Blocked }
 // DiscoverRepositorySkills preserves the released skill-only API. Callers
 // that need both kinds should use DiscoverRepositoryResources.
 func DiscoverRepositorySkills(cwd string, homes []string) (string, []Skill, error) {
-	return discoverRepositoryResources(cwd, homes, nil, false)
+	root, skills, _, err := discoverRepositoryResources(cwd, homes, nil, false)
+	return root, skills, err
 }
 
 func DiscoverRepositoryResources(paths Paths, cwd string) (string, []Skill, error) {
+	root, resources, _, err := discoverRepositoryResources(cwd, paths.SkillsHomes(), paths.HooksHomes(), true)
+	return root, resources, err
+}
+
+// DiscoverRepositoryResourcesWithDiagnostics is DiscoverRepositoryResources
+// plus one diagnostic per skipped invalid hook marker (for example a symlinked
+// HOOK.md). Invalid hook markers never abort discovery of other resources.
+func DiscoverRepositoryResourcesWithDiagnostics(paths Paths, cwd string) (string, []Skill, []string, error) {
 	return discoverRepositoryResources(cwd, paths.SkillsHomes(), paths.HooksHomes(), true)
 }
 
-func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, includeHooks bool) (string, []Skill, error) {
+func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, includeHooks bool) (string, []Skill, []string, error) {
 	root, err := gitRoot(cwd)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
+	var diagnostics []string
 	seen := map[string]bool{}
 	var skills []Skill
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
@@ -83,6 +93,10 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		}
 		exists, markerErr := resourceMarker(path, kind)
 		if markerErr != nil {
+			if kind == HookKind {
+				diagnostics = append(diagnostics, fmt.Sprintf("skipped hook %s: %v", relative(root, dir), markerErr))
+				return nil
+			}
 			return fmt.Errorf("inspect %s marker %s: %w", kind.Name(), path, markerErr)
 		}
 		if !exists {
@@ -91,7 +105,8 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		if kind == HookKind {
 			rel, _ := filepath.Rel(root, dir)
 			if err := validateHookSelection(root, rel, true); err != nil {
-				return err
+				diagnostics = append(diagnostics, fmt.Sprintf("skipped hook %s: %v", rel, err))
+				return nil
 			}
 		}
 		key := kind.Name() + "\x00" + dir
@@ -102,7 +117,7 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		return nil
 	})
 	if err != nil {
-		return "", nil, fmt.Errorf("scan Git repository: %w", err)
+		return "", nil, nil, fmt.Errorf("scan Git repository: %w", err)
 	}
 	sort.SliceStable(skills, func(i, j int) bool {
 		if skills[i].RepoPath() == skills[j].RepoPath() {
@@ -110,7 +125,7 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		}
 		return skills[i].RepoPath() < skills[j].RepoPath()
 	})
-	return root, skills, nil
+	return root, skills, diagnostics, nil
 }
 
 func gitRoot(cwd string) (string, error) {
@@ -139,14 +154,18 @@ func BindLibrary(paths Paths, cwd string) BindResult {
 
 // BindLibraryWithOptions binds all repository resources with caller-supplied options.
 func BindLibraryWithOptions(paths Paths, cwd string, options BindingOptions) BindResult {
-	root, skills, err := DiscoverRepositoryResources(paths, cwd)
+	root, skills, diagnostics, err := DiscoverRepositoryResourcesWithDiagnostics(paths, cwd)
 	if err != nil {
 		return bindFailure(paths.Binding(), cwd, err.Error())
 	}
 	if len(skills) == 0 {
 		return bindFailure(paths.Binding(), root, "no */SKILL.md or */HOOK.md folders found in this Git repository")
 	}
-	return bindSkills(paths, root, skills, options)
+	result := bindSkills(paths, root, skills, options)
+	if result.OK() {
+		result.Warnings = append(result.Warnings, diagnostics...)
+	}
+	return result
 }
 
 // BindSkills adds to this repository's selection and connects the chosen

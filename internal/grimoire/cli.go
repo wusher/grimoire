@@ -1033,9 +1033,12 @@ func (c *CLI) bind(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	root, discovered, err := DiscoverRepositoryResources(c.Paths, cwd)
+	root, discovered, diagnostics, err := DiscoverRepositoryResourcesWithDiagnostics(c.Paths, cwd)
 	if err != nil {
 		return 1, err
+	}
+	for _, diagnostic := range diagnostics {
+		c.note(diagnostic)
 	}
 	if len(discovered) == 0 {
 		return 1, fmt.Errorf("no skills or hooks found (hooks must be below the top-level hooks/ folder)")
