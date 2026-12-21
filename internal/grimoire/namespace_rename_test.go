@@ -270,3 +270,71 @@ func updateNamespaceSetup(t *testing.T) (Paths, string, string, Skill) {
 	}
 	return paths, origin, clone, skill
 }
+
+// moveSetup binds and installs skills/old, optionally under plugin name.
+func moveSetup(t *testing.T, plugin string) (Paths, string, string) {
+	t.Helper()
+	paths := testPaths(t)
+	paths.Repo = ""
+	origin := filepath.Join(paths.Home, "origin")
+	clone := filepath.Join(paths.Home, "clone")
+	initGit(t, origin)
+	makeSkillIn(t, origin, "skills", "old", "Old")
+	if plugin != "" {
+		writePlugin(t, origin, plugin)
+	}
+	gitCommitAll(t, origin, "one")
+	gitClone(t, origin, clone)
+	skill := ReadSkill(filepath.Join(clone, "skills", "old"), clone, paths.SkillsHomes())
+	if r := BindSkills(paths, clone, []Skill{skill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	if r := Install(paths, skill); r.Status != Installed {
+		t.Fatalf("%#v", r)
+	}
+	return paths, origin, clone
+}
+
+func moveSkillCommit(t *testing.T, origin, plugin string) {
+	t.Helper()
+	if err := os.Rename(filepath.Join(origin, "skills", "old"), filepath.Join(origin, "skills", "new")); err != nil {
+		t.Fatal(err)
+	}
+	writePlugin(t, origin, plugin)
+	gitCommitAll(t, origin, "move and plugin")
+}
+
+func TestUpdateFolderMoveWithPluginAdded(t *testing.T) {
+	paths, origin, clone := moveSetup(t, "")
+	moveSkillCommit(t, origin, `{"name":"acme"}`)
+	snapshot := stateSnapshot(t, paths, clone)
+	code, out := runUpdate(t, paths, true, "--check")
+	if code != 0 || !strings.Contains(out, "would rename old") || !strings.Contains(out, "acme-new") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	if stateSnapshot(t, paths, clone) != snapshot {
+		t.Fatal("--check changed state")
+	}
+	if code, out := runUpdate(t, paths, true); code != 0 {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	target := filepath.Join(clone, "skills", "new")
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme-new"), target)
+	assertLinkTarget(t, filepath.Join(paths.Binding(), "acme-new"), target)
+	if _, err := os.Lstat(filepath.Join(paths.ClaudeHome, "skills", "old")); !os.IsNotExist(err) {
+		t.Fatal("old link remains")
+	}
+}
+
+func TestUpdateFolderMoveWithPluginNameChange(t *testing.T) {
+	paths, origin, clone := moveSetup(t, `{"name":"acme"}`)
+	moveSkillCommit(t, origin, `{"name":"acme2"}`)
+	if code, out := runUpdate(t, paths, true); code != 0 {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	target := filepath.Join(clone, "skills", "new")
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme2-new"), target)
+	if _, err := os.Lstat(filepath.Join(paths.ClaudeHome, "skills", "acme-old")); !os.IsNotExist(err) {
+		t.Fatal("old link remains")
+	}
+}

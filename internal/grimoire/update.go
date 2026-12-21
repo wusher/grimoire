@@ -76,7 +76,7 @@ func checkRepository(paths Paths, repository BoundRepository) RefreshResult {
 	}
 	if from != "" && result.after != "" && from != result.after {
 		if _, err := gitOutput(repository.Path, "merge-base", "--is-ancestor", from, result.after); err == nil {
-			result.Changes = append(result.Changes, previewRenames(paths, repository, skillRenames(repository.Path, from, result.after), catalog)...)
+			result.Changes = append(result.Changes, previewRenames(paths, repository, result.after, skillRenames(repository.Path, from, result.after), catalog)...)
 		}
 	}
 	if paths.Repo == "" {
@@ -179,7 +179,7 @@ func catalogChange(catalog map[string]bool) []RefreshChange {
 
 // previewRenames mirrors repairRepositoryBinding for bound skills and hooks
 // the update renames, but only describes the outcome.
-func previewRenames(paths Paths, repository BoundRepository, renames map[string]string, catalog map[string]bool) []RefreshChange {
+func previewRenames(paths Paths, repository BoundRepository, revision string, renames map[string]string, catalog map[string]bool) []RefreshChange {
 	if len(renames) == 0 {
 		return nil
 	}
@@ -207,6 +207,11 @@ func previewRenames(paths Paths, repository BoundRepository, renames map[string]
 		}
 		oldRel = filepath.ToSlash(oldRel)
 		oldName, newName := path.Base(oldRel), path.Base(newRel)
+		namespace := ""
+		if kind == SkillKind && revision != "" {
+			namespace = pluginNamespaceAtRevision(repository.Path, revision, newRel)
+			newName = linkNameFor(kind, namespace, newName)
+		}
 		if oldName == newName {
 			changes = append(changes, RefreshChange{Action: "would move", Name: oldName, Message: fmt.Sprintf("%s from %s to %s", kind.Name(), oldRel, newRel)})
 		} else {
@@ -217,7 +222,7 @@ func previewRenames(paths Paths, repository BoundRepository, renames map[string]
 			changes = append(changes, RefreshChange{Action: "would rename", Name: oldName, Message: message})
 		}
 		oldSource, newSource := filepath.Join(repository.Path, oldRel), filepath.Join(repository.Path, newRel)
-		if renamed, err := installedResourceRenames(paths, ownership, repository.Path, oldSource, newSource, kind); err == nil {
+		if renamed, err := installedResourceRenamesPreview(paths, ownership, repository.Path, revision, newRel, oldSource, newSource, kind); err == nil {
 			for _, change := range installedRenameChanges(renamed, paths.Home) {
 				change.Action = "would repair"
 				changes = append(changes, change)
@@ -669,4 +674,13 @@ func (c *CLI) unbindRemoved(result RefreshResult) {
 	}
 	unbound := UnbindSkills(c.Paths, chosen)
 	_, _ = c.showBindingResults("unbind", "the book lets go", []BindResult{unbound}, !unbound.OK())
+}
+
+// installedResourceRenamesPreview names the new link by the namespace at the
+// revision the update will reach, which the worktree may not have yet.
+func installedResourceRenamesPreview(paths Paths, ownership ownershipState, root, revision, newRel, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
+	if kind != SkillKind || revision == "" {
+		return installedResourceRenames(paths, ownership, root, oldSource, newSource, kind)
+	}
+	return installedResourceRenamesIn(paths, ownership, pluginNamespaceAtRevision(root, revision, newRel), oldSource, newSource, kind)
 }

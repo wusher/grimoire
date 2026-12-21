@@ -797,28 +797,35 @@ type installedRename struct {
 }
 
 func installedResourceRenames(paths Paths, ownership ownershipState, root, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
-	var found []installedRename
-	// A rename keeps the plugin, so both names share the namespace found at the new source.
 	namespace := ""
 	if kind == SkillKind {
 		namespace, _ = pluginNamespace(newSource, mustAbsolute(root))
 	}
-	oldName := linkNameFor(kind, namespace, filepath.Base(oldSource))
+	return installedResourceRenamesIn(paths, ownership, namespace, oldSource, newSource, kind)
+}
+
+// installedResourceRenamesIn moves owned links to the name built from
+// newNamespace. The old link name carries the namespace in effect before the
+// pull, which the new source may no longer have, so owned links are matched by
+// target instead of by name.
+func installedResourceRenamesIn(paths Paths, ownership ownershipState, namespace, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
+	var found []installedRename
 	newName := linkNameFor(kind, namespace, filepath.Base(newSource))
 	for _, home := range paths.KnownResourceHomes(kind) {
-		oldLink := filepath.Join(home, oldName)
-		target, tracked := ownership.target(oldLink)
-		if !tracked || !samePath(target, oldSource) || !ownershipProves(ownership, oldLink) {
-			continue
+		for _, owned := range ownership.Links {
+			oldLink := owned.Path
+			if filepath.Dir(oldLink) != filepath.Clean(home) || !samePath(owned.Target, oldSource) || !ownershipProves(ownership, oldLink) {
+				continue
+			}
+			snapshot, err := snapshotSymlink(oldLink)
+			if err != nil {
+				return nil, fmt.Errorf("snapshot owned link %s: %w", oldLink, err)
+			}
+			found = append(found, installedRename{
+				home: home, oldLink: oldLink, newLink: filepath.Join(home, newName),
+				newSource: newSource, snapshot: snapshot,
+			})
 		}
-		snapshot, err := snapshotSymlink(oldLink)
-		if err != nil {
-			return nil, fmt.Errorf("snapshot owned link %s: %w", oldLink, err)
-		}
-		found = append(found, installedRename{
-			home: home, oldLink: oldLink, newLink: filepath.Join(home, newName),
-			newSource: newSource, snapshot: snapshot,
-		})
 	}
 	return found, nil
 }
