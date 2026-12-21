@@ -32,16 +32,18 @@ type namespaceResult struct {
 func namespaceRenames(paths Paths, ownership ownershipState, sources []string, wantName func(source string) (link, selector string)) namespaceResult {
 	var result namespaceResult
 	for _, source := range sources {
+		// ns:name is unique among bound skills: bind refuses two skills with the
+		// same link name <plugin>-<name>, so the selector names exactly one skill.
 		want, selector := wantName(source)
 		for _, home := range paths.KnownResourceHomes(SkillKind) {
-			result.scanHome(ownership, home, source, want, func() string { return resolvingSelector(paths, source, selector) })
+			result.scanHome(ownership, home, source, want, selector)
 		}
 		result.dropStaleCatalogLinks(paths, source, want)
 	}
 	return result
 }
 
-func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want string, selector func() string) {
+func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want, selector string) {
 	entries, err := os.ReadDir(home)
 	if err != nil {
 		return
@@ -64,7 +66,7 @@ func (result *namespaceResult) scanHome(ownership ownershipState, home, source, 
 			}
 			result.changes = append(result.changes, namespaceChange{
 				Action: "skipped", Name: oldName, Home: home,
-				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", selector()),
+				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", selector),
 			})
 			continue
 		}
@@ -159,24 +161,4 @@ func (result *namespaceResult) mergeStale(other namespaceResult) {
 		}
 		result.staleCatalog[name] = source
 	}
-}
-
-// resolvingSelector returns selector when it names only the skill at source in
-// the catalog. When two bound skills share the plugin and skill name it returns
-// the skill:<repo path> selector of source, as ambiguityHint does.
-func resolvingSelector(paths Paths, source, selector string) string {
-	catalog, err := LoadCatalog(paths)
-	if err != nil {
-		return selector
-	}
-	matches := catalog.selectorMatches(parseResourceSelector(selector), nil)
-	if len(matches) < 2 {
-		return selector
-	}
-	for _, index := range matches {
-		if samePath(catalog.Skills[index].Dir, source) {
-			return catalog.Skills[index].Selector()
-		}
-	}
-	return selector
 }

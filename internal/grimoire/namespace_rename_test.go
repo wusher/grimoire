@@ -376,24 +376,23 @@ func TestHoneIgnoresAliasLinkOfNonPluginSkill(t *testing.T) {
 	}
 }
 
-func TestHoneSkippedHintDisambiguatesSharedPluginName(t *testing.T) {
+func TestHoneSkippedHintSelectorResolvesToBoundSkill(t *testing.T) {
 	paths := testPaths(t)
 	paths.Repo = ""
 	var dirs []string
-	for _, name := range []string{"one", "two"} {
+	for i, name := range []string{"one", "two"} {
 		root := filepath.Join(paths.Home, name)
 		initGit(t, root)
 		writePlugin(t, root, `{"name":"acme"}`)
 		dir := filepath.Join(root, "skills", "review")
 		writeSkillDir(t, dir)
-		chosen := dir
-		if name == "two" { // the second repo selects another skill, so the link name does not clash
-			chosen = filepath.Join(root, "skills", "other")
-			writeSkillDir(t, chosen)
-		}
-		skill := ReadSkill(chosen, root, paths.SkillsHomes())
-		if r := BindSkills(paths, root, []Skill{skill}); !r.OK() {
+		skill := ReadSkill(dir, root, paths.SkillsHomes())
+		r := BindSkills(paths, root, []Skill{skill})
+		if i == 0 && !r.OK() {
 			t.Fatal(r.Message)
+		}
+		if i == 1 && r.OK() {
+			t.Fatal("second bind of acme:review should be refused")
 		}
 		dirs = append(dirs, dir)
 	}
