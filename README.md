@@ -690,11 +690,13 @@ my-repo/hooks/git/pre-commit/HOOK.md
 A skill (or hook) inside a folder that has `.claude-plugin/plugin.json` gets
 that plugin's `name` as its namespace. The search runs from the skill folder up
 to the repository root, both included, and the nearest `plugin.json` wins. The
-name must be 1 to 64 letters, digits, `-`, `_` or `.`. A `plugin.json` that is
-a symlink or not a regular file, is bigger than 1 MiB, is not valid JSON, or
-has a missing or unsafe `name`, or whose `.claude-plugin` folder is a symlink or
-not a real folder (it is rejected), gives no namespace and one warning. Install
-names do not change yet.
+name must be 1 to 64 letters, digits, `-`, `_` or `.`. A plugin is rejected,
+and gives no namespace and one warning, when:
+
+- `plugin.json` is a symlink or not a regular file,
+- `plugin.json` is bigger than 1 MiB or is not valid JSON,
+- `plugin.json` has a missing or unsafe `name`, or
+- the `.claude-plugin` folder is a symlink or not a real folder.
 
 The `GRIMOIRE_REPO` catalog override is stricter for skills: it scans the
 repository's `skills/` folder (or the repository root when there is none) to
@@ -724,10 +726,11 @@ Skills inside a Claude plugin are shown and selected by a namespaced name,
 - **Detection.** The namespace is the `name` field of the nearest
   `.claude-plugin/plugin.json` at or above the skill folder, up to the
   repository root (see [Resource layout](#resource-layout)).
-- **Installed name.** The namespace does not change install names. Under every
-  familiar (`claude`, `opencode`, `codex`, `global`) and in the catalog, the link
-  is still named after the skill folder, for example
-  `~/.claude/skills/review`.
+- **Installed name.** Under every familiar (`claude`, `opencode`, `codex`,
+  `global`) and in the catalog, on every OS, the link is named
+  `<plugin>-<skill>`, for example `~/.claude/skills/acme-review`. An old
+  bare-name link is not renamed; see [Installation rules](#installation-rules)
+  for the upgrade note.
 - **Selectors** for `cast`, `unbind`, `bind` and `where`: `review` (when only one
   skill has that name), `acme:review`, `skill:acme:review`, and
   `skill:<repo path>` as before. Hooks have no namespace. A plugin named
