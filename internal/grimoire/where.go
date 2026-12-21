@@ -186,7 +186,11 @@ func (c *CLI) whereResource(selector string, sourceOnly bool) error {
 
 // whereResourceLines is shared by `grimoire where NAME` and the toc detail view.
 func whereResourceLines(paths Paths, skill Skill) [][]string {
-	lines := [][]string{{"resource=" + skill.Selector(), "source=" + skill.Dir, "marker=" + skill.MarkerPath()}}
+	head := []string{"resource=" + skill.Selector()}
+	if skill.Namespace != "" {
+		head = append(head, "namespace="+skill.Namespace)
+	}
+	lines := [][]string{append(head, "source="+skill.Dir, "marker="+skill.MarkerPath())}
 	catalogLink := filepath.Join(paths.CatalogRoot(skill.Kind), skill.Name)
 	state := "linked"
 	switch verifyInstalledLink(catalogLink, skill.Dir) {

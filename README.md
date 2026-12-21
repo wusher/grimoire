@@ -256,7 +256,8 @@ $ grimoire --help
 ║                                                                              │
 ║     ·  Bind finds SKILL.md recursively and HOOK.md only below the            │
 ║        top-level hooks/ folder.                                              │
-║     ·  Use skill:NAME or hook:NAME when a bare name or path is ambiguous.    │
+║     ·  Use skill:NAME, hook:NAME or acme:NAME (plugin skill) when a bare     │
+║        name or path is ambiguous.                                           │
 ║     ·  The old unbind [SKILL...] form remains valid; hooks use hook:NAME.    │
 ║     ·  Only Claude hooks can be activated (cast asks first). Global,         │
 ║        OpenCode and Codex hook links are storage only.                       │
@@ -280,7 +281,8 @@ a `bind all` choice. Names or repository-relative paths bypass the picker;
 explicit selection is idempotent, so naming an already-bound resource retries
 installation. `bond` is an alias.
 
-Bare names and paths remain valid when unique. Use `skill:NAME`, `hook:NAME`,
+Bare names and paths remain valid when unique. A plugin skill can be selected
+as `acme:NAME` or `skill:acme:NAME` (see [Plugins](#plugins)). Use `skill:NAME`, `hook:NAME`,
 `skill:path/to/name`, or `hook:hooks/group/name` to resolve ambiguity. A skill
 and hook may share a basename because their catalogs and install roots differ;
 two selected resources of the same kind may not share a basename.
@@ -459,7 +461,9 @@ overrides that are set (`env=NAME` and `value=` rows), each familiar's
 repository path. A set `GRIMOIRE_<FAMILIAR>_HOME` appears on that familiar's own
 line as `env=GRIMOIRE_CLAUDE_HOME=/x`, not as a global row. With a resource it prints the source folder, the
 `SKILL.md` or `HOOK.md` path, the catalog link, and each familiar's installed
-link or `not installed`.
+link or `not installed`. A plugin skill also gets a `namespace=acme` field after
+`resource=` (in rich mode and in the toc detail view too); other resources have
+no `namespace=` field. `grimoire where acme:review` selects a plugin skill.
 
 ```console
 $ grimoire where
@@ -476,7 +480,7 @@ one familiar, including its `env=` override when set.
 ### `grimoire toc`
 
 Opens a searchable catalog. Every space-separated search term must match at
-least one token from the entry's name, group, kind (`skill` or `hook`), or
+least one token from the entry's name, plugin namespace (`acme`, `acme:review`), group, kind (`skill` or `hook`), or
 description words, or from its displayed paths: the source folder and, when
 installed, each link path. For hooks, the event, matcher and command lines are
 searched too. A term matches a token when its letters appear in order within a
@@ -689,6 +693,29 @@ name: some-skill
 description: Use when a particular job needs doing.
 ---
 ```
+
+## Plugins
+
+Skills inside a Claude plugin are shown and selected by a namespaced name,
+`acme:review` (plugin `acme`, skill `review`).
+
+- **Detection.** The namespace is the `name` field of the nearest
+  `.claude-plugin/plugin.json` at or above the skill folder, up to the
+  repository root (see [Resource layout](#resource-layout)).
+- **Installed name.** The namespace does not change install names. Under every
+  familiar (`claude`, `opencode`, `codex`, `global`) and in the catalog, the link
+  is still named after the skill folder, for example
+  `~/.claude/skills/review`.
+- **Selectors** for `cast`, `unbind`, `bind` and `where`: `review` (when only one
+  skill has that name), `acme:review`, `skill:acme:review`, and
+  `skill:<repo path>` as before. Hooks have no namespace. A plugin named
+  `skill` or `hook` can only be selected as `skill:skill:NAME`.
+- **Ambiguity.** When `review` exists in plugins `acme` and `beta`, the command
+  fails with `review matches more than one resource; use acme:review or
+  beta:review`.
+- **Display.** `toc`, `index` and `where` show `acme:review`; `where` also prints
+  `namespace=acme`. `toc` search finds a plugin skill by `acme`, `acme:review`
+  or `acme review`.
 
 ## Installation rules
 
