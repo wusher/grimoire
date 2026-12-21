@@ -191,7 +191,7 @@ func whereResourceLines(paths Paths, skill Skill) [][]string {
 		head = append(head, "namespace="+skill.Namespace)
 	}
 	lines := [][]string{append(head, "source="+skill.Dir, "marker="+skill.MarkerPath())}
-	catalogLink := filepath.Join(paths.CatalogRoot(skill.Kind), skill.Name)
+	catalogLink := filepath.Join(paths.CatalogRoot(skill.Kind), skill.LinkName())
 	state := "linked"
 	switch verifyInstalledLink(catalogLink, skill.Dir) {
 	case linkAbsent:
@@ -201,7 +201,7 @@ func whereResourceLines(paths Paths, skill Skill) [][]string {
 	}
 	lines = append(lines, []string{"catalog_link=" + catalogLink, "status=" + state})
 	for _, familiar := range familiarMetadata {
-		link := filepath.Join(familiar.resourceHome(paths, skill.Kind), skill.Name)
+		link := filepath.Join(familiar.resourceHome(paths, skill.Kind), skill.LinkName())
 		if verifyInstalledLink(link, skill.Dir) == linkVerified {
 			installedLine := []string{"familiar=" + familiar.name, "installed=" + link}
 			if skill.Kind == HookKind {
