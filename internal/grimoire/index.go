@@ -401,7 +401,7 @@ func adoptRepositoryLinks(paths Paths, repository BoundRepository) ([]RefreshCha
 			}
 		}
 		for _, home := range paths.KnownResourceHomes(kind) {
-			link := filepath.Join(home, filepath.Base(rel))
+			link := filepath.Join(home, repoLinkName(kind, repository.Path, rel))
 			actual, linkErr := linkTarget(link)
 			if os.IsNotExist(linkErr) {
 				continue
@@ -457,7 +457,7 @@ func repositoryIssues(paths Paths, repository BoundRepository) (int, int, error)
 				return missing, broken, err
 			}
 		}
-		link := filepath.Join(paths.CatalogRoot(kind), filepath.Base(rel))
+		link := filepath.Join(paths.CatalogRoot(kind), repoLinkName(kind, repository.Path, rel))
 		target, err := os.Readlink(link)
 		if err != nil || !samePath(resolveLink(link, target), source) {
 			broken++
@@ -516,7 +516,7 @@ func moveRepositoryBinding(paths Paths, repository BoundRepository, newPath stri
 				return nil, 0, err
 			}
 		}
-		renamed, err := installedResourceRenames(paths, ownership, filepath.Join(repository.Path, rel), filepath.Join(newPath, rel), kind)
+		renamed, err := installedResourceRenames(paths, ownership, newPath, filepath.Join(repository.Path, rel), filepath.Join(newPath, rel), kind)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -635,7 +635,7 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 				continue
 			}
 			oldSource, newSource := filepath.Join(repository, oldRel), filepath.Join(repository, newRel)
-			renamedInstalled, err := installedResourceRenames(paths, ownership, oldSource, newSource, selection.kind)
+			renamedInstalled, err := installedResourceRenames(paths, ownership, repository, oldSource, newSource, selection.kind)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -774,10 +774,17 @@ type installedRename struct {
 	snapshot  symlinkSnapshot
 }
 
-func installedResourceRenames(paths Paths, ownership ownershipState, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
+func installedResourceRenames(paths Paths, ownership ownershipState, root, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
 	var found []installedRename
+	// A rename keeps the plugin, so both names share the namespace found at the new source.
+	namespace := ""
+	if kind == SkillKind {
+		namespace, _ = pluginNamespace(newSource, mustAbsolute(root))
+	}
+	oldName := linkNameFor(kind, namespace, filepath.Base(oldSource))
+	newName := linkNameFor(kind, namespace, filepath.Base(newSource))
 	for _, home := range paths.KnownResourceHomes(kind) {
-		oldLink := filepath.Join(home, filepath.Base(oldSource))
+		oldLink := filepath.Join(home, oldName)
 		target, tracked := ownership.target(oldLink)
 		if !tracked || !samePath(target, oldSource) || !ownershipProves(ownership, oldLink) {
 			continue
@@ -787,7 +794,7 @@ func installedResourceRenames(paths Paths, ownership ownershipState, oldSource, 
 			return nil, fmt.Errorf("snapshot owned link %s: %w", oldLink, err)
 		}
 		found = append(found, installedRename{
-			home: home, oldLink: oldLink, newLink: filepath.Join(home, filepath.Base(newSource)),
+			home: home, oldLink: oldLink, newLink: filepath.Join(home, newName),
 			newSource: newSource, snapshot: snapshot,
 		})
 	}

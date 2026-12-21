@@ -173,14 +173,14 @@ func (c *Catalog) finish() {
 	c.BadPlugins = collectBadPlugins(c.Skills)
 	byName := map[string][]Skill{}
 	for _, skill := range c.Skills {
-		key := skill.Kind.Name() + ":" + skill.Name
+		key := skill.Kind.Name() + ":" + skill.LinkName()
 		byName[key] = append(byName[key], skill)
 	}
 	for name, skills := range byName {
 		if len(skills) > 1 {
 			key := name
 			if skills[0].Kind == SkillKind {
-				key = skills[0].Name
+				key = skills[0].LinkName()
 			}
 			c.Clashes[key] = skills
 		}
@@ -279,7 +279,7 @@ func (c Catalog) selectorMatches(selector string, kind *ResourceKind) []int {
 	}
 	var names []int
 	for index := range c.Skills {
-		if (kind == nil || c.Skills[index].Kind == *kind) && c.Skills[index].Name == selector {
+		if (kind == nil || c.Skills[index].Kind == *kind) && (c.Skills[index].Name == selector || c.Skills[index].QualifiedName() == selector) {
 			names = append(names, index)
 		}
 	}
@@ -338,4 +338,19 @@ func (c Catalog) Available() []Skill {
 		}
 	}
 	return found
+}
+
+// findByLinkName resolves an installed link name (which carries the plugin
+// prefix for plugin skills) to its resource. It falls back to selector lookup.
+func (c Catalog) findByLinkName(kind ResourceKind, name string) (*Skill, error) {
+	var matches []int
+	for index := range c.Skills {
+		if c.Skills[index].Kind == kind && c.Skills[index].LinkName() == name {
+			matches = append(matches, index)
+		}
+	}
+	if len(matches) > 0 {
+		return c.resolveSelector(kind.Name()+":"+name, matches)
+	}
+	return c.Find(kind.Name() + ":" + name)
 }

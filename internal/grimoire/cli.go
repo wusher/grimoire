@@ -1410,7 +1410,7 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 				if kind == HookKind {
 					home = entry.HookHome
 				}
-				link := filepath.Join(home, filepath.Base(rel))
+				link := filepath.Join(home, repoLinkName(kind, repository.Path, rel))
 				state := verifyInstalledLink(link, target)
 				if kind == HookKind && entry.Name == "claude" {
 					hook := ReadHook(target, repository.Path, nil)
@@ -1435,7 +1435,7 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 					entry.Blocked++
 					continue
 				}
-				entry.Skills = append(entry.Skills, indexedFamiliarSkill{Name: filepath.Base(rel), Kind: kind, Link: link, Target: target})
+				entry.Skills = append(entry.Skills, indexedFamiliarSkill{Name: repoLinkName(kind, repository.Path, rel), Kind: kind, Link: link, Target: target})
 			}
 		}
 		sort.Slice(entry.Skills, func(i, j int) bool {

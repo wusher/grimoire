@@ -152,10 +152,33 @@ func (s Skill) Selector() string { return s.Kind.Name() + ":" + s.RepoPath() }
 
 func (s Skill) identity() string { return s.Kind.Name() + "\x00" + filepath.Clean(s.Dir) }
 
+// LinkName is the name of the link for this resource in homes and the catalog:
+// <plugin>-<name> for a plugin skill, the folder base name otherwise. Hooks are
+// never namespaced.
+func (s Skill) LinkName() string { return linkNameFor(s.Kind, s.Namespace, s.Name) }
+
+func linkNameFor(kind ResourceKind, namespace, name string) string {
+	if kind != SkillKind || namespace == "" {
+		return name
+	}
+	return namespace + "-" + name
+}
+
+// repoLinkName computes the link name of the resource at root/rel.
+func repoLinkName(kind ResourceKind, root, rel string) string {
+	name := filepath.Base(rel)
+	if kind != SkillKind {
+		return name
+	}
+	dir := filepath.Join(root, rel)
+	ns, _ := pluginNamespace(dir, mustAbsolute(root))
+	return linkNameFor(kind, ns, name)
+}
+
 func (s Skill) LinkPaths() []string {
 	links := make([]string, 0, len(s.homes))
 	for _, home := range s.homes {
-		links = append(links, filepath.Join(home, s.Name))
+		links = append(links, filepath.Join(home, s.LinkName()))
 	}
 	return links
 }

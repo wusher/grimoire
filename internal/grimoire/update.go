@@ -108,15 +108,15 @@ func previewMovedLinks(paths Paths, repository BoundRepository, moved string, ca
 	var changes []RefreshChange
 	for _, resource := range repositoryResources(repository) {
 		oldSource, newSource := filepath.Join(repository.Path, resource.path), filepath.Join(moved, resource.path)
-		if renamed, err := installedResourceRenames(paths, ownership, oldSource, newSource, resource.kind); err == nil {
+		if renamed, err := installedResourceRenames(paths, ownership, moved, oldSource, newSource, resource.kind); err == nil {
 			for _, change := range installedRenameChanges(renamed, paths.Home) {
 				change.Action = "would repair"
 				changes = append(changes, change)
 			}
 		}
-		link := filepath.Join(paths.CatalogRoot(resource.kind), filepath.Base(resource.path))
+		link := filepath.Join(paths.CatalogRoot(resource.kind), repoLinkName(resource.kind, moved, resource.path))
 		if target, err := os.Readlink(link); err != nil || !samePath(resolveLink(link, target), newSource) {
-			catalog[resource.kind.Name()+"\x00"+filepath.Base(resource.path)] = true
+			catalog[resource.kind.Name()+"\x00"+filepath.Base(link)] = true
 		}
 	}
 	return changes
@@ -170,7 +170,7 @@ func previewRenames(paths Paths, repository BoundRepository, renames map[string]
 			changes = append(changes, RefreshChange{Action: "would rename", Name: oldName, Message: message})
 		}
 		oldSource, newSource := filepath.Join(repository.Path, oldRel), filepath.Join(repository.Path, newRel)
-		if renamed, err := installedResourceRenames(paths, ownership, oldSource, newSource, kind); err == nil {
+		if renamed, err := installedResourceRenames(paths, ownership, repository.Path, oldSource, newSource, kind); err == nil {
 			for _, change := range installedRenameChanges(renamed, paths.Home) {
 				change.Action = "would repair"
 				changes = append(changes, change)
