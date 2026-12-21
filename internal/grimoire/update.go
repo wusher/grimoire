@@ -209,12 +209,13 @@ func previewRenames(paths Paths, repository BoundRepository, revision string, re
 		}
 		oldRel = filepath.ToSlash(oldRel)
 		oldName, newName := path.Base(oldRel), path.Base(newRel)
-		namespace := ""
+		moveOnly := oldName == newName
+		catalogName := oldName
 		if kind == SkillKind && revision != "" {
-			namespace = pluginNamespaceAtRevision(repository.Path, revision, newRel)
-			newName = linkNameFor(kind, namespace, newName)
+			newName = linkNameFor(kind, pluginNamespaceAtRevision(repository.Path, revision, newRel), newName)
+			catalogName, _ = repoLinkAndSelector(repository.Path, oldRel)
 		}
-		if oldName == newName {
+		if moveOnly {
 			changes = append(changes, RefreshChange{Action: "would move", Name: oldName, Message: fmt.Sprintf("%s from %s to %s", kind.Name(), oldRel, newRel)})
 		} else {
 			message := "to " + newName
@@ -230,8 +231,8 @@ func previewRenames(paths Paths, repository BoundRepository, revision string, re
 				changes = append(changes, change)
 			}
 		}
-		if _, err := os.Lstat(filepath.Join(paths.CatalogRoot(kind), oldName)); err == nil {
-			catalog[kind.Name()+"\x00"+oldName] = true
+		if _, err := os.Lstat(filepath.Join(paths.CatalogRoot(kind), catalogName)); err == nil {
+			catalog[kind.Name()+"\x00"+catalogName] = true
 		}
 	}
 	return changes
