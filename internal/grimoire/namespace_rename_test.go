@@ -426,6 +426,8 @@ func TestHoneSkippedHintDisambiguatesSharedPluginName(t *testing.T) {
 	}
 	if !seen {
 		t.Fatalf("no skipped change: %#v", changes)
+	}
+}
 
 func TestUpdatePluginSkillPlainMovePreviewsMove(t *testing.T) {
 	paths, origin, clone := moveSetup(t, `{"name":"acme"}`)
