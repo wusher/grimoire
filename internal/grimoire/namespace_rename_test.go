@@ -328,7 +328,8 @@ func TestUpdateFolderMoveWithPluginAdded(t *testing.T) {
 	if stateSnapshot(t, paths, clone) != snapshot {
 		t.Fatal("--check changed state")
 	}
-	if code, out := runUpdate(t, paths, true); code != 0 {
+	code, out = runUpdate(t, paths, true)
+	if code != 0 || !strings.Contains(out, "renamed old") || !strings.Contains(out, "acme-new") || strings.Contains(out, "to new") {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
 	target := filepath.Join(clone, "skills", "new")

@@ -645,7 +645,7 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 			if oldName == newName {
 				changes = append(changes, RefreshChange{Action: "moved", Name: oldName, Message: fmt.Sprintf("%s from %s to %s", selection.kind.Name(), oldRel, newRel)})
 			} else {
-				message := "to " + newName
+				message := "to " + repoLinkName(selection.kind, repository, newRel)
 				if selection.kind == HookKind {
 					message = "hook to " + newName
 				}
