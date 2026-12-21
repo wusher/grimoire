@@ -910,6 +910,10 @@ func (c *CLI) hone(args []string) error {
 					action = "would remove"
 				case "adopted":
 					action = "would adopt"
+				case "renamed":
+					action = "would rename"
+				case "catalog":
+					action = "would move"
 				case "released":
 					action = "would release"
 				case "deactivated":
@@ -948,6 +952,16 @@ func (c *CLI) hone(args []string) error {
 			if dryRun {
 				action = "would remove"
 			}
+		case "renamed", "catalog":
+			icon, color = "wrench", Cyan
+			if dryRun {
+				action = "would rename"
+				if change.Action == "catalog" {
+					action = "would move"
+				}
+			}
+		case "skipped":
+			icon, color = "circle", Grey
 		case "adopted":
 			icon, color = "check", Green
 			if dryRun {
@@ -973,6 +987,13 @@ func (c *CLI) hone(args []string) error {
 			verb := "repaired"
 			if dryRun {
 				verb = "to repair"
+			}
+			words = append(words, theme.Paint(fmt.Sprintf("%d %s", count, verb), Cyan))
+		}
+		if count := counts["renamed"]; count > 0 {
+			verb := "renamed"
+			if dryRun {
+				verb = "to rename"
 			}
 			words = append(words, theme.Paint(fmt.Sprintf("%d %s", count, verb), Cyan))
 		}

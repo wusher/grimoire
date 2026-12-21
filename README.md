@@ -365,6 +365,12 @@ updates every bound repository; a resource name or repository name/path updates
 only that repository. `--check` fetches only and reports what would change,
 leaving worktrees, links and bindings untouched. `index --refresh` remains.
 
+When a pull adds `.claude-plugin/plugin.json` or changes its `name`, `update`
+renames the owned installed links and the catalog link of the affected skills to
+the new namespaced name (`renamed review to acme-review`) without a new cast.
+`--check` shows `would rename review to acme-review`, reading the manifest from
+the target revision. Unowned links and name clashes are reported as for `hone`.
+
 After a pull (`update` or `index --refresh`) Grimoire also compares the old and
 new trees against each repository's explicit selection. A skill or hook the pull
 added that you have not bound prints as `new: NAME` (hooks as `new: hook:NAME`).
@@ -654,6 +660,21 @@ $ grimoire hone
 hone
 nothing to repair
 ```
+
+`hone` also moves links that an older Grimoire installed under the bare skill
+name to the plugin namespaced name, in every familiar home where Grimoire owns
+them, together with the catalog link and the ownership record. The same happens
+when a plugin changes `name` in `plugin.json`:
+
+```text
+renamed review: to acme-review (~/.claude/skills/review)
+```
+
+`--dry-run` prints `would rename review: to acme-review` and changes nothing. A
+link Grimoire does not own is left alone and reported as `skipped`; cast the skill
+again to get the new name. If the new name is already used by a link Grimoire
+does not own, it reports a `clash`, leaves both links alone and still renames
+other skills.
 
 ## Resource layout
 

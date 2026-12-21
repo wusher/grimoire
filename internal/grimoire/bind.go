@@ -791,7 +791,14 @@ func updateBindings(paths Paths, before, after []BoundRepository, legacyRoot, re
 }
 
 func prepareBindingMutation(paths Paths, before, after []BoundRepository, legacyRoot, replaceLegacyRoot bool) (*bindingMutation, error) {
-	catalog, err := planBindingCatalog(paths, before, after, legacyRoot, replaceLegacyRoot, nil)
+	return prepareBindingMutationStale(paths, before, after, legacyRoot, replaceLegacyRoot, nil)
+}
+
+// prepareBindingMutationStale also removes catalog skill links under the
+// older names in staleSkills (name to source), as when a plugin namespace
+// changes the link name.
+func prepareBindingMutationStale(paths Paths, before, after []BoundRepository, legacyRoot, replaceLegacyRoot bool, staleSkills map[string]string) (*bindingMutation, error) {
+	catalog, err := planBindingCatalogStale(paths, before, after, legacyRoot, replaceLegacyRoot, nil, staleSkills)
 	if err != nil {
 		return nil, err
 	}
@@ -1018,9 +1025,18 @@ func writeBindingMutationJournal(paths Paths, journal bindingMutationJournal) er
 }
 
 func planBindingCatalog(paths Paths, before, after []BoundRepository, legacyRoot, replaceLegacyRoot bool, expectedLegacyRoot *symlinkSnapshot) (*bindingCatalogPlan, error) {
+	return planBindingCatalogStale(paths, before, after, legacyRoot, replaceLegacyRoot, expectedLegacyRoot, nil)
+}
+
+func planBindingCatalogStale(paths Paths, before, after []BoundRepository, legacyRoot, replaceLegacyRoot bool, expectedLegacyRoot *symlinkSnapshot, staleSkills map[string]string) (*bindingCatalogPlan, error) {
 	oldSkills, err := bindingResourceMap(before, SkillKind)
 	if err != nil {
 		return nil, err
+	}
+	for name, source := range staleSkills {
+		if _, exists := oldSkills[name]; !exists {
+			oldSkills[name] = source
+		}
 	}
 	newSkills, err := bindingResourceMap(after, SkillKind)
 	if err != nil {

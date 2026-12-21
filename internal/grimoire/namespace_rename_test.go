@@ -1,0 +1,272 @@
+package grimoire
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// oldInstall binds and installs skill "review" before any plugin.json exists,
+// as an older Grimoire did.
+func oldInstall(t *testing.T) (Paths, Skill, string) {
+	t.Helper()
+	paths := testPaths(t)
+	paths.Repo = ""
+	root := filepath.Join(paths.Home, "repo")
+	initGit(t, root)
+	dir := filepath.Join(root, "skills", "review")
+	writeSkillDir(t, dir)
+	skill := ReadSkill(dir, root, paths.SkillsHomes())
+	if r := BindSkills(paths, root, []Skill{skill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	if r := Install(paths, skill); r.Status != Installed {
+		t.Fatalf("%#v", r)
+	}
+	return paths, skill, root
+}
+
+func hasNsChange(changes []Change, action, name string) bool {
+	for _, c := range changes {
+		if c.Action == action && c.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHoneRenamesOldLinkToNamespacedName(t *testing.T) {
+	paths, skill, root := oldInstall(t)
+	writePlugin(t, root, `{"name":"acme"}`)
+	changes, err := Hone(paths, false)
+	if err != nil || !hasNsChange(changes, "renamed", "review") {
+		t.Fatalf("%#v %v", changes, err)
+	}
+	for _, home := range paths.KnownResourceHomes(SkillKind) {
+		if _, err := os.Lstat(filepath.Join(home, "review")); err == nil {
+			if home == paths.ClaudeHome+"/skills" || strings.HasPrefix(home, paths.ClaudeHome) {
+				t.Fatalf("old link remains in %s", home)
+			}
+		}
+	}
+	newLink := filepath.Join(paths.ClaudeHome, "skills", "acme-review")
+	assertLinkTarget(t, newLink, skill.Dir)
+	assertLinkTarget(t, filepath.Join(paths.Binding(), "acme-review"), skill.Dir)
+	if _, err := os.Lstat(filepath.Join(paths.Binding(), "review")); !os.IsNotExist(err) {
+		t.Fatal("old catalog link remains")
+	}
+	ownership, _ := configuredOwnership(paths)
+	if _, ok := ownership.target(newLink); !ok {
+		t.Fatal("new link not owned")
+	}
+	if _, ok := ownership.target(filepath.Join(paths.ClaudeHome, "skills", "review")); ok {
+		t.Fatal("old link still owned")
+	}
+	if again, err := Hone(paths, false); err != nil || len(again) != 0 {
+		t.Fatalf("second hone %#v %v", again, err)
+	}
+}
+
+func TestHoneDryRunNamespaceRenameChangesNothing(t *testing.T) {
+	paths, _, root := oldInstall(t)
+	writePlugin(t, root, `{"name":"acme"}`)
+	before := stateSnapshot(t, paths, root)
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: Config{Boring: true}}
+	if code := cli.Run(context.Background(), []string{"hone", "--dry-run"}); code != 0 {
+		t.Fatal(out.String())
+	}
+	if !strings.Contains(out.String(), "would rename review: to acme-review") {
+		t.Fatal(out.String())
+	}
+	if stateSnapshot(t, paths, root) != before {
+		t.Fatal("dry run changed state")
+	}
+	out.Reset()
+	cli.Config.Boring = false
+	if code := cli.Run(context.Background(), []string{"hone"}); code != 0 || !strings.Contains(out.String(), "renamed review") || !strings.Contains(out.String(), "to acme-review") || !strings.Contains(out.String(), "1 renamed") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestHoneThemedNamespaceOutput(t *testing.T) {
+	paths, _, root := oldInstall(t)
+	writePlugin(t, root, `{"name":"acme"}`)
+	var out bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths}
+	if code := cli.Run(context.Background(), []string{"hone", "--dry-run"}); code != 0 || !strings.Contains(out.String(), "would rename review") || !strings.Contains(out.String(), "1 to rename") {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	cli = &CLI{In: strings.NewReader(""), Out: &out, Err: &out, Paths: paths, Config: Config{Boring: true}}
+	if code := cli.Run(context.Background(), []string{"hone"}); code != 0 || !strings.Contains(out.String(), "renamed review: to acme-review") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestHoneLeavesUnownedOldLinkAlone(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	root := filepath.Join(paths.Home, "repo")
+	initGit(t, root)
+	writePlugin(t, root, `{"name":"acme"}`)
+	dir := filepath.Join(root, "skills", "review")
+	writeSkillDir(t, dir)
+	skill := ReadSkill(dir, root, paths.SkillsHomes())
+	if r := BindSkills(paths, root, []Skill{skill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	old := filepath.Join(paths.ClaudeHome, "skills", "review")
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, old); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil || !hasNsChange(changes, "skipped", "review") || hasNsChange(changes, "adopted", "review") || hasNsChange(changes, "renamed", "review") {
+		t.Fatalf("%#v %v", changes, err)
+	}
+	assertLinkTarget(t, old, dir)
+	ownership, _ := configuredOwnership(paths)
+	if _, ok := ownership.target(old); ok {
+		t.Fatal("adopted")
+	}
+	if _, err := os.Lstat(filepath.Join(paths.ClaudeHome, "skills", "acme-review")); !os.IsNotExist(err) {
+		t.Fatal("new link created")
+	}
+}
+
+func TestHoneNamespaceClashAtNewName(t *testing.T) {
+	paths, skill, root := oldInstall(t)
+	other := filepath.Join(root, "skills", "other")
+	writeSkillDir(t, other)
+	otherSkill := ReadSkill(other, root, paths.SkillsHomes())
+	if r := BindSkills(paths, root, []Skill{skill, otherSkill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	if r := Install(paths, otherSkill); r.Status != Installed {
+		t.Fatalf("%#v", r)
+	}
+	writePlugin(t, root, `{"name":"acme"}`)
+	blocker := filepath.Join(paths.ClaudeHome, "skills", "acme-review")
+	if err := os.Symlink(t.TempDir(), blocker); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil || !hasNsChange(changes, "clash", "acme-review") || !hasNsChange(changes, "renamed", "other") {
+		t.Fatalf("%#v %v", changes, err)
+	}
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "review"), skill.Dir)
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme-other"), other)
+}
+
+func TestHonePluginNameChangeRenames(t *testing.T) {
+	paths, skill, root := oldInstall(t)
+	writePlugin(t, root, `{"name":"acme"}`)
+	if _, err := Hone(paths, false); err != nil {
+		t.Fatal(err)
+	}
+	writePlugin(t, root, `{"name":"acme2"}`)
+	changes, err := Hone(paths, false)
+	if err != nil || !hasNsChange(changes, "renamed", "acme-review") {
+		t.Fatalf("%#v %v", changes, err)
+	}
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme2-review"), skill.Dir)
+	assertLinkTarget(t, filepath.Join(paths.Binding(), "acme2-review"), skill.Dir)
+}
+
+func TestHoneDropsStaleOldLinkWhenNewIsOwned(t *testing.T) {
+	paths, skill, root := oldInstall(t)
+	writePlugin(t, root, `{"name":"acme"}`)
+	home := filepath.Join(paths.ClaudeHome, "skills")
+	// Own both names for the same source.
+	ownership, _ := configuredOwnership(paths)
+	if err := os.Symlink(skill.Dir, filepath.Join(home, "acme-review")); err != nil {
+		t.Fatal(err)
+	}
+	ownership.set(filepath.Join(home, "acme-review"), skill.Dir)
+	if err := writeOwnership(paths, ownership); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil || !hasNsChange(changes, "renamed", "review") {
+		t.Fatalf("%#v %v", changes, err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "review")); !os.IsNotExist(err) {
+		t.Fatal("old link remains")
+	}
+	assertLinkTarget(t, filepath.Join(home, "acme-review"), skill.Dir)
+}
+
+func TestUpdateCheckShowsWouldRename(t *testing.T) {
+	paths, origin, clone, skill := updateNamespaceSetup(t)
+	writePlugin(t, origin, `{"name":"acme"}`)
+	gitCommitAll(t, origin, "plugin")
+	head := repositoryRevision(clone)
+	snapshot := stateSnapshot(t, paths, clone)
+	code, out := runUpdate(t, paths, true, "--check")
+	if code != 0 || !strings.Contains(out, "would rename review") || !strings.Contains(out, "to acme-review") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	if repositoryRevision(clone) != head || stateSnapshot(t, paths, clone) != snapshot {
+		t.Fatal("--check changed state")
+	}
+	// Worktree already has the manifest (manual pull).
+	if code, out := runUpdate(t, paths, true); code != 0 || !strings.Contains(out, "renamed review to acme-review") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme-review"), skill.Dir)
+	writePlugin(t, clone, `{"name":"acme2"}`)
+	gitCommitAll(t, clone, "local plugin rename")
+	code, out = runUpdate(t, paths, true, "--check")
+	if code != 0 || !strings.Contains(out, "would rename acme-review") || !strings.Contains(out, "to acme2-review") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+}
+
+func TestUpdateRenamesAfterPluginJSONAdded(t *testing.T) {
+	paths, origin, _, skill := updateNamespaceSetup(t)
+	writePlugin(t, origin, `{"name":"acme"}`)
+	gitCommitAll(t, origin, "plugin")
+	code, out := runUpdate(t, paths, true)
+	if code != 0 || !strings.Contains(out, "renamed review to acme-review") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme-review"), skill.Dir)
+	assertLinkTarget(t, filepath.Join(paths.Binding(), "acme-review"), skill.Dir)
+	if _, err := os.Lstat(filepath.Join(paths.ClaudeHome, "skills", "review")); !os.IsNotExist(err) {
+		t.Fatal("old link remains")
+	}
+	// Plugin rename through update.
+	writePlugin(t, origin, `{"name":"acme2"}`)
+	gitCommitAll(t, origin, "plugin rename")
+	code, out = runUpdate(t, paths, true)
+	if code != 0 || !strings.Contains(out, "renamed acme-review to acme2-review") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	assertLinkTarget(t, filepath.Join(paths.ClaudeHome, "skills", "acme2-review"), skill.Dir)
+}
+
+func updateNamespaceSetup(t *testing.T) (Paths, string, string, Skill) {
+	t.Helper()
+	paths := testPaths(t)
+	paths.Repo = ""
+	origin := filepath.Join(paths.Home, "origin")
+	clone := filepath.Join(paths.Home, "clone")
+	initGit(t, origin)
+	makeSkillIn(t, origin, "", "review", "Review")
+	gitCommitAll(t, origin, "one")
+	gitClone(t, origin, clone)
+	skill := ReadSkill(filepath.Join(clone, "review"), clone, paths.SkillsHomes())
+	if r := BindSkills(paths, clone, []Skill{skill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	if r := Install(paths, skill); r.Status != Installed {
+		t.Fatalf("%#v", r)
+	}
+	return paths, origin, clone, skill
+}

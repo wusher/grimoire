@@ -76,6 +76,10 @@ func readPluginName(path string) (name, reason string) {
 	if len(body) > maxPluginManifestSize {
 		return "", "is too large"
 	}
+	return parsePluginName(body)
+}
+
+func parsePluginName(body []byte) (name, reason string) {
 	var manifest map[string]any
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return "", "is not valid JSON"
