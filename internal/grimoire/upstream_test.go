@@ -247,7 +247,9 @@ func TestAutofetchRunsSSHInBatchMode(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GIT_SSH_COMMAND", "")
-	os.Unsetenv("GIT_SSH_COMMAND")
+	if err := os.Unsetenv("GIT_SSH_COMMAND"); err != nil {
+		t.Fatal(err)
+	}
 	runCLIWith(t, paths, Config{Boring: true, Autofetch: true}, "index")
 	data, _ := os.ReadFile(log)
 	if !strings.Contains(string(data), "-o BatchMode=yes") {
