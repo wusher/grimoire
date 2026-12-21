@@ -84,10 +84,10 @@ func readResource(dir, resourceRoot, repositoryRoot string, homes []string, kind
 
 // QualifiedName returns namespace:name, or just name without a plugin namespace. Hooks are never namespaced.
 func (s Skill) QualifiedName() string {
-	if s.Namespace == "" || s.Kind != SkillKind {
+	if s.Kind != SkillKind {
 		return s.Name
 	}
-	return s.Namespace + ":" + s.Name
+	return qualify(s.Namespace, s.Name)
 }
 
 func mustAbsolute(path string) string {

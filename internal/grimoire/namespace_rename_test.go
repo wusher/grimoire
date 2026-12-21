@@ -135,10 +135,13 @@ func TestHoneLeavesUnownedOldLinkAlone(t *testing.T) {
 			t.Fatalf("message %q", c.Message)
 		}
 	}
-	if catalog, err := LoadCatalog(paths); err == nil {
-		if _, err := catalog.Find("acme:review"); err != nil {
-			t.Fatal(err)
-		}
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := catalog.Find("acme:review")
+	if err != nil || found == nil || !samePath(found.Dir, dir) {
+		t.Fatalf("acme:review resolves to %#v, %v", found, err)
 	}
 	assertLinkTarget(t, old, dir)
 	ownership, _ := configuredOwnership(paths)
@@ -370,5 +373,58 @@ func TestHoneIgnoresAliasLinkOfNonPluginSkill(t *testing.T) {
 	changes, err := Hone(paths, false)
 	if err != nil || hasNsChange(changes, "skipped", "my-review") {
 		t.Fatalf("%#v %v", changes, err)
+	}
+}
+
+func TestHoneSkippedHintDisambiguatesSharedPluginName(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	var dirs []string
+	for _, name := range []string{"one", "two"} {
+		root := filepath.Join(paths.Home, name)
+		initGit(t, root)
+		writePlugin(t, root, `{"name":"acme"}`)
+		dir := filepath.Join(root, "skills", "review")
+		writeSkillDir(t, dir)
+		chosen := dir
+		if name == "two" { // the second repo selects another skill, so the link name does not clash
+			chosen = filepath.Join(root, "skills", "other")
+			writeSkillDir(t, chosen)
+		}
+		skill := ReadSkill(chosen, root, paths.SkillsHomes())
+		if r := BindSkills(paths, root, []Skill{skill}); !r.OK() {
+			t.Fatal(r.Message)
+		}
+		dirs = append(dirs, dir)
+	}
+	old := filepath.Join(paths.ClaudeHome, "skills", "review")
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dirs[0], old); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, c := range changes {
+		if c.Action != "skipped" || c.Name != "review" {
+			continue
+		}
+		seen = true
+		selector := strings.TrimSuffix(strings.TrimPrefix(c.Message[strings.Index(c.Message, "cast ")+5:], ""), " to use the new name")
+		found, err := catalog.Find(selector)
+		if err != nil || found == nil || !samePath(found.Dir, dirs[0]) {
+			t.Fatalf("selector %q resolves to %#v, %v", selector, found, err)
+		}
+	}
+	if !seen {
+		t.Fatalf("no skipped change: %#v", changes)
 	}
 }

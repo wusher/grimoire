@@ -34,14 +34,14 @@ func namespaceRenames(paths Paths, ownership ownershipState, sources []string, w
 	for _, source := range sources {
 		want, selector := wantName(source)
 		for _, home := range paths.KnownResourceHomes(SkillKind) {
-			result.scanHome(ownership, home, source, want, selector)
+			result.scanHome(ownership, home, source, want, func() string { return resolvingSelector(paths, source, selector) })
 		}
 		result.dropStaleCatalogLinks(paths, source, want)
 	}
 	return result
 }
 
-func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want, selector string) {
+func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want string, selector func() string) {
 	entries, err := os.ReadDir(home)
 	if err != nil {
 		return
@@ -64,7 +64,7 @@ func (result *namespaceResult) scanHome(ownership ownershipState, home, source, 
 			}
 			result.changes = append(result.changes, namespaceChange{
 				Action: "skipped", Name: oldName, Home: home,
-				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", selector),
+				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", selector()),
 			})
 			continue
 		}
@@ -159,4 +159,24 @@ func (result *namespaceResult) mergeStale(other namespaceResult) {
 		}
 		result.staleCatalog[name] = source
 	}
+}
+
+// resolvingSelector returns selector when it names only the skill at source in
+// the catalog. When two bound skills share the plugin and skill name it returns
+// the skill:<repo path> selector of source, as ambiguityHint does.
+func resolvingSelector(paths Paths, source, selector string) string {
+	catalog, err := LoadCatalog(paths)
+	if err != nil {
+		return selector
+	}
+	matches := catalog.selectorMatches(parseResourceSelector(selector), nil)
+	if len(matches) < 2 {
+		return selector
+	}
+	for _, index := range matches {
+		if samePath(catalog.Skills[index].Dir, source) {
+			return catalog.Skills[index].Selector()
+		}
+	}
+	return selector
 }
