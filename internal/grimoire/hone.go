@@ -23,6 +23,13 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 	if err := recoverBindingMutation(paths); err != nil {
 		return nil, err
 	}
+	// Namespace renames run before the owned-link loop below. That loop leaves
+	// a link whose target exists and has no catalog match alone, so an old link
+	// is never released or removed before it is renamed.
+	namespaceChanges, err := honeNamespaceRenames(paths, dryRun)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err := LoadCatalog(paths)
 	if err != nil {
 		return nil, err
@@ -34,7 +41,7 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 	before := ownership.clone()
 	plan := &symlinkPlan{}
 	var adopted []ownedLink
-	var changes []Change
+	changes := namespaceChanges
 
 	for _, skill := range catalog.Skills {
 		for _, home := range paths.KnownResourceHomes(skill.Kind) {
@@ -130,6 +137,65 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 	}
 	rollback := func() error { return errors.Join(plan.Rollback(), restoreSettings()) }
 	if _, err := commitOwnershipUpdate(paths, before, ownership, rollback); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
+// honeNamespaceRenames moves owned skill links, and their catalog links, from
+// an older name to the current namespaced link name. With dryRun it only
+// reports.
+func honeNamespaceRenames(paths Paths, dryRun bool) ([]Change, error) {
+	if paths.Repo != "" || legacyBindingRoot(paths) {
+		return nil, nil
+	}
+	bindings, err := configuredBindings(paths)
+	if err != nil {
+		return nil, err
+	}
+	ownership, err := configuredOwnership(paths)
+	if err != nil {
+		return nil, err
+	}
+	var result namespaceResult
+	for _, binding := range bindings {
+		var sources []string
+		for _, rel := range binding.Skills {
+			sources = append(sources, filepath.Join(binding.Path, filepath.FromSlash(rel)))
+		}
+		found := namespaceRenames(paths, ownership, sources, func(source string) string {
+			rel, _ := filepath.Rel(binding.Path, source)
+			return repoLinkName(SkillKind, binding.Path, rel)
+		})
+		result.renames = append(result.renames, found.renames...)
+		result.changes = append(result.changes, found.changes...)
+		result.mergeStale(found)
+	}
+	var changes []Change
+	for _, change := range result.changes {
+		changes = append(changes, Change(change))
+	}
+	if len(result.renames) == 0 && len(result.staleCatalog) == 0 {
+		return changes, nil
+	}
+	updatedOwnership := ownership.clone()
+	applyOwnershipRenames(&updatedOwnership, result.renames)
+	plan, err := planInstalledRenames(result.renames)
+	if err != nil {
+		return nil, err
+	}
+	mutation, err := prepareBindingMutationStale(paths, bindings, cloneBindings(bindings), false, false, result.staleCatalog)
+	if err != nil {
+		return nil, err
+	}
+	mutation.SetLinkAndOwnershipUpdate(plan, ownership, updatedOwnership)
+	if count := mutation.CatalogChangeCount(); count > 0 {
+		changes = append(changes, Change{Action: "catalog", Name: "catalog", Message: fmt.Sprintf("%d catalog link%s moved", count, plural(count)), Home: paths.CatalogRoot(SkillKind)})
+	}
+	if dryRun {
+		return changes, nil
+	}
+	if err := mutation.Commit(); err != nil {
 		return nil, err
 	}
 	return changes, nil

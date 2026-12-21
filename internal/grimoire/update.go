@@ -79,8 +79,55 @@ func checkRepository(paths Paths, repository BoundRepository) RefreshResult {
 			result.Changes = append(result.Changes, previewRenames(paths, repository, skillRenames(repository.Path, from, result.after), catalog)...)
 		}
 	}
+	if paths.Repo == "" {
+		var renames map[string]string
+		if from != "" && result.after != "" && from != result.after {
+			renames = skillRenames(repository.Path, from, result.after)
+		}
+		revision := ""
+		if result.after != before {
+			revision = result.after
+		}
+		result.Changes = append(result.Changes, previewNamespaceRenames(paths, repository, revision, renames)...)
+	}
 	result.Changes = append(result.Changes, catalogChange(catalog)...)
 	return result
+}
+
+// previewNamespaceRenames describes, without writing, the owned skill links
+// that move to a new plugin namespaced name. revision is the pending target;
+// when empty the current worktree decides.
+func previewNamespaceRenames(paths Paths, repository BoundRepository, revision string, renames map[string]string) []RefreshChange {
+	ownership, _ := configuredOwnership(paths)
+	slashRenames := map[string]string{}
+	for from, to := range renames {
+		slashRenames[filepath.ToSlash(from)] = filepath.ToSlash(to)
+	}
+	wants := map[string]string{}
+	var sources []string
+	for _, rel := range repository.Skills {
+		key := filepath.ToSlash(filepath.Clean(rel))
+		if _, renamed := slashRenames[key]; renamed {
+			continue // previewRenames already covers a renamed folder
+		}
+		source := filepath.Join(repository.Path, filepath.FromSlash(rel))
+		sources = append(sources, source)
+		if revision == "" {
+			wants[source] = repoLinkName(SkillKind, repository.Path, rel)
+		} else {
+			wants[source] = linkNameFor(SkillKind, pluginNamespaceAtRevision(repository.Path, revision, rel), filepath.Base(rel))
+		}
+	}
+	result := namespaceRenames(paths, ownership, sources, func(source string) string { return wants[source] })
+	var changes []RefreshChange
+	for _, change := range result.changes {
+		action := change.Action
+		if action == "renamed" {
+			action = "would rename"
+		}
+		changes = append(changes, RefreshChange{Action: action, Name: change.Name, Message: change.Message})
+	}
+	return changes
 }
 
 // gitIsAncestor reports whether ancestor is an ancestor of descendant. Only

@@ -653,6 +653,27 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 			}
 		}
 	}
+	// Run the namespace step on the updated source paths. Sources whose links
+	// the folder renames above already move are skipped, so none is moved twice.
+	var nsSources []string
+	for _, rel := range updated[found].Skills {
+		source := filepath.Join(repository, filepath.FromSlash(rel))
+		handled := false
+		for _, done := range installed {
+			handled = handled || samePath(done.newSource, source)
+		}
+		if !handled {
+			nsSources = append(nsSources, source)
+		}
+	}
+	namespace := namespaceRenames(paths, ownership, nsSources, func(source string) string {
+		rel, _ := filepath.Rel(repository, source)
+		return repoLinkName(SkillKind, repository, rel)
+	})
+	installed = append(installed, namespace.renames...)
+	for _, change := range namespace.changes {
+		changes = append(changes, RefreshChange{Action: change.Action, Name: change.Name, Message: change.Message})
+	}
 	applyOwnershipRenames(&updatedOwnership, installed)
 	sort.Strings(updated[found].Skills)
 	sort.Strings(updated[found].Hooks)
@@ -660,7 +681,7 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 	if err != nil {
 		return nil, 0, err
 	}
-	mutation, err := prepareBindingMutation(paths, current, updated, false, false)
+	mutation, err := prepareBindingMutationStale(paths, current, updated, false, false, namespace.staleCatalog)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -671,12 +692,12 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 			return nil, 0, err
 		}
 	}
-	installedChanges := installedRenameChanges(installed, paths.Home)
+	installedChanges := installedRenameChanges(installed[:len(installed)-len(namespace.renames)], paths.Home)
 	changes = append(changes, installedChanges...)
 	if repaired > 0 {
 		changes = append(changes, RefreshChange{Action: "repaired", Message: fmt.Sprintf("%d catalog link%s", repaired, plural(repaired))})
 	}
-	return changes, repaired + len(installedChanges), nil
+	return changes, repaired + len(installedChanges) + len(namespace.renames), nil
 }
 
 func skillRenames(repository, before, after string) map[string]string {
@@ -772,6 +793,7 @@ type installedRename struct {
 	newLink   string
 	newSource string
 	snapshot  symlinkSnapshot
+	drop      bool // remove oldLink only; newLink already exists
 }
 
 func installedResourceRenames(paths Paths, ownership ownershipState, root, oldSource, newSource string, kind ResourceKind) ([]installedRename, error) {
@@ -804,6 +826,9 @@ func installedResourceRenames(paths Paths, ownership ownershipState, root, oldSo
 func applyOwnershipRenames(ownership *ownershipState, renames []installedRename) {
 	for _, rename := range renames {
 		ownership.remove(rename.oldLink)
+		if rename.drop {
+			continue
+		}
 		ownership.set(rename.newLink, rename.newSource)
 	}
 }
@@ -811,7 +836,11 @@ func applyOwnershipRenames(ownership *ownershipState, renames []installedRename)
 func planInstalledRenames(renames []installedRename) (*symlinkPlan, error) {
 	plan := &symlinkPlan{}
 	for _, rename := range renames {
-		if rename.oldLink == rename.newLink {
+		if rename.drop {
+			if err := plan.Remove(rename.oldLink, rename.snapshot); err != nil {
+				return nil, fmt.Errorf("plan stale installed link removal: %w", err)
+			}
+		} else if rename.oldLink == rename.newLink {
 			if err := plan.Replace(rename.oldLink, rename.snapshot, rename.newSource, true); err != nil {
 				return nil, fmt.Errorf("plan installed link repair: %w", err)
 			}
