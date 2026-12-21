@@ -666,9 +666,9 @@ func repairRepositoryBinding(paths Paths, repository string, renames map[string]
 			nsSources = append(nsSources, source)
 		}
 	}
-	namespace := namespaceRenames(paths, ownership, nsSources, func(source string) string {
+	namespace := namespaceRenames(paths, ownership, nsSources, func(source string) (string, string) {
 		rel, _ := filepath.Rel(repository, source)
-		return repoLinkName(SkillKind, repository, rel)
+		return repoLinkAndSelector(repository, rel)
 	})
 	installed = append(installed, namespace.renames...)
 	for _, change := range namespace.changes {

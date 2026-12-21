@@ -103,7 +103,7 @@ func previewNamespaceRenames(paths Paths, repository BoundRepository, revision s
 	for from, to := range renames {
 		slashRenames[filepath.ToSlash(from)] = filepath.ToSlash(to)
 	}
-	wants := map[string]string{}
+	wants := map[string][2]string{}
 	var sources []string
 	for _, rel := range repository.Skills {
 		key := filepath.ToSlash(filepath.Clean(rel))
@@ -113,12 +113,14 @@ func previewNamespaceRenames(paths Paths, repository BoundRepository, revision s
 		source := filepath.Join(repository.Path, filepath.FromSlash(rel))
 		sources = append(sources, source)
 		if revision == "" {
-			wants[source] = repoLinkName(SkillKind, repository.Path, rel)
+			link, selector := repoLinkAndSelector(repository.Path, rel)
+			wants[source] = [2]string{link, selector}
 		} else {
-			wants[source] = linkNameFor(SkillKind, pluginNamespaceAtRevision(repository.Path, revision, rel), filepath.Base(rel))
+			ns := pluginNamespaceAtRevision(repository.Path, revision, rel)
+			wants[source] = [2]string{linkNameFor(SkillKind, ns, filepath.Base(rel)), qualify(ns, filepath.Base(rel))}
 		}
 	}
-	result := namespaceRenames(paths, ownership, sources, func(source string) string { return wants[source] })
+	result := namespaceRenames(paths, ownership, sources, func(source string) (string, string) { return wants[source][0], wants[source][1] })
 	var changes []RefreshChange
 	for _, change := range result.changes {
 		action := change.Action

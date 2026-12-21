@@ -175,6 +175,21 @@ func repoLinkName(kind ResourceKind, root, rel string) string {
 	return linkNameFor(kind, ns, name)
 }
 
+// qualify joins a plugin namespace and a skill name as a selector.
+func qualify(namespace, name string) string {
+	if namespace == "" {
+		return name
+	}
+	return namespace + ":" + name
+}
+
+// repoLinkAndSelector returns the link name and the cast selector of the skill at root/rel.
+func repoLinkAndSelector(root, rel string) (string, string) {
+	name := filepath.Base(rel)
+	ns, _ := pluginNamespace(filepath.Join(root, rel), mustAbsolute(root))
+	return linkNameFor(SkillKind, ns, name), qualify(ns, name)
+}
+
 func (s Skill) LinkPaths() []string {
 	links := make([]string, 0, len(s.homes))
 	for _, home := range s.homes {

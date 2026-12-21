@@ -130,6 +130,16 @@ func TestHoneLeavesUnownedOldLinkAlone(t *testing.T) {
 	if err != nil || !hasNsChange(changes, "skipped", "review") || hasNsChange(changes, "adopted", "review") || hasNsChange(changes, "renamed", "review") {
 		t.Fatalf("%#v %v", changes, err)
 	}
+	for _, c := range changes {
+		if c.Action == "skipped" && !strings.HasSuffix(c.Message, "cast acme:review to use the new name") {
+			t.Fatalf("message %q", c.Message)
+		}
+	}
+	if catalog, err := LoadCatalog(paths); err == nil {
+		if _, err := catalog.Find("acme:review"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	assertLinkTarget(t, old, dir)
 	ownership, _ := configuredOwnership(paths)
 	if _, ok := ownership.target(old); ok {
@@ -269,4 +279,28 @@ func updateNamespaceSetup(t *testing.T) (Paths, string, string, Skill) {
 		t.Fatalf("%#v", r)
 	}
 	return paths, origin, clone, skill
+}
+
+func TestHoneIgnoresAliasLinkOfNonPluginSkill(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	root := filepath.Join(paths.Home, "repo")
+	initGit(t, root)
+	dir := filepath.Join(root, "skills", "review")
+	writeSkillDir(t, dir)
+	skill := ReadSkill(dir, root, paths.SkillsHomes())
+	if r := BindSkills(paths, root, []Skill{skill}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	alias := filepath.Join(paths.ClaudeHome, "skills", "my-review")
+	if err := os.MkdirAll(filepath.Dir(alias), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil || hasNsChange(changes, "skipped", "my-review") {
+		t.Fatalf("%#v %v", changes, err)
+	}
 }
