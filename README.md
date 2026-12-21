@@ -666,8 +666,8 @@ my-repo/hooks/preflight/HOOK.md
 my-repo/hooks/git/pre-commit/HOOK.md
 ```
 
-A skill (or hook) inside a folder that has `.claude-plugin/plugin.json` gets
-that plugin's `name` as its namespace. The search runs from the skill folder up
+A skill inside a folder that has `.claude-plugin/plugin.json` gets
+that plugin's `name` as its namespace (hooks are not namespaced). The search runs from the skill folder up
 to the repository root, both included, and the nearest `plugin.json` wins. The
 name must be 1 to 64 letters, digits, `-`, `_` or `.`. A `plugin.json` that is
 a symlink or not a regular file, is bigger than 1 MiB, is not valid JSON, or

@@ -82,9 +82,9 @@ func readResource(dir, resourceRoot, repositoryRoot string, homes []string, kind
 	return skill
 }
 
-// QualifiedName returns namespace:name, or just name without a plugin namespace.
+// QualifiedName returns namespace:name, or just name without a plugin namespace. Hooks are never namespaced.
 func (s Skill) QualifiedName() string {
-	if s.Namespace == "" {
+	if s.Namespace == "" || s.Kind != SkillKind {
 		return s.Name
 	}
 	return s.Namespace + ":" + s.Name
