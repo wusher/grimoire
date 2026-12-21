@@ -23,9 +23,18 @@ func pluginNamespace(dir, repositoryRoot string) (namespace, problem string) {
 	rel, relErr := filepath.Rel(root, current)
 	inside := relErr == nil && (rel == "." || safeRelative(rel))
 	for {
-		manifest := filepath.Join(current, ".claude-plugin", "plugin.json")
-		if _, err := os.Lstat(manifest); err == nil || !os.IsNotExist(err) {
-			name, reason := readPluginName(manifest)
+		dir := filepath.Join(current, ".claude-plugin")
+		manifest := filepath.Join(dir, "plugin.json")
+		dirInfo, dirErr := os.Lstat(dir)
+		if dirErr == nil || !os.IsNotExist(dirErr) {
+			name, reason := "", ""
+			if dirErr != nil || dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+				reason = ".claude-plugin must be a real folder"
+			} else if _, err := os.Lstat(manifest); err == nil || !os.IsNotExist(err) {
+				name, reason = readPluginName(manifest)
+			} else {
+				goto next
+			}
 			if reason != "" {
 				shown := manifest
 				if rel, relErr := filepath.Rel(root, manifest); inside && relErr == nil {
@@ -35,6 +44,7 @@ func pluginNamespace(dir, repositoryRoot string) (namespace, problem string) {
 			}
 			return name, ""
 		}
+	next:
 		if !inside || current == root {
 			return "", ""
 		}

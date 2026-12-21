@@ -671,7 +671,8 @@ that plugin's `name` as its namespace. The search runs from the skill folder up
 to the repository root, both included, and the nearest `plugin.json` wins. The
 name must be 1 to 64 letters, digits, `-`, `_` or `.`. A `plugin.json` that is
 a symlink or not a regular file, is bigger than 1 MiB, is not valid JSON, or
-has a missing or unsafe `name` gives no namespace and one warning. Install
+has a missing or unsafe `name`, or whose `.claude-plugin` folder is a symlink or
+not a real folder (it is rejected), gives no namespace and one warning. Install
 names do not change yet.
 
 The `GRIMOIRE_REPO` catalog override is stricter for skills: it scans the

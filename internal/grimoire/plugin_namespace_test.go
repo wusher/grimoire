@@ -1,6 +1,8 @@
 package grimoire
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,5 +126,56 @@ func TestBadPluginWarningInCLIAndDiscover(t *testing.T) {
 	catalog, err := LoadCatalog(paths)
 	if err != nil || len(catalog.BadPlugins) != 1 || catalog.Skills[0].Namespace != "" {
 		t.Fatalf("%v %v", err, catalog.BadPlugins)
+	}
+}
+
+func TestSymlinkedPluginFolderRejected(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "plugin.json"), []byte(`{"name":"evil"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, ".claude-plugin")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	ns, problem := pluginNamespace(root, root)
+	if ns != "" || !strings.Contains(problem, "plugin.json") || !strings.Contains(problem, "real folder") {
+		t.Fatalf("ns=%q problem=%q", ns, problem)
+	}
+}
+
+func TestPluginFolderIsFileRejected(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".claude-plugin"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ns, problem := pluginNamespace(root, root); ns != "" || problem == "" {
+		t.Fatalf("ns=%q problem=%q", ns, problem)
+	}
+}
+
+func TestBadPluginDiscoverDiagnosticsAndStderr(t *testing.T) {
+	paths := testPaths(t)
+	initGit(t, paths.Repo)
+	writePlugin(t, paths.Repo, `{"name":"a b"}`)
+	writeSkillDir(t, filepath.Join(paths.Repo, "skills", "alpha"))
+	_, _, diags, err := DiscoverRepositoryResourcesWithDiagnostics(paths, paths.Repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, d := range diags {
+		if strings.Contains(d, "plugin.json") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("diagnostics = %q", diags)
+	}
+	var out, errBuf bytes.Buffer
+	cli := &CLI{In: strings.NewReader(""), Out: &out, Err: &errBuf, Paths: paths, Config: Config{Boring: true}}
+	cli.Run(context.Background(), []string{"list"})
+	if !strings.Contains(errBuf.String(), "plugin.json") || strings.Contains(out.String(), "plugin.json") {
+		t.Fatalf("out=%q err=%q", out.String(), errBuf.String())
 	}
 }
