@@ -729,8 +729,8 @@ Skills inside a Claude plugin are shown and selected by a namespaced name,
 - **Installed name.** Under every familiar (`claude`, `opencode`, `codex`,
   `global`) and in the catalog, on every OS, the link is named
   `<plugin>-<skill>`, for example `~/.claude/skills/acme-review`. An old
-  bare-name link is not renamed; see [Installation rules](#installation-rules)
-  for the upgrade note.
+  owned bare-name link is renamed by `grimoire hone` or `grimoire update`;
+  see [Installation rules](#installation-rules) for the upgrade note.
 - **Selectors** for `cast`, `unbind`, `bind` and `where`: `review` (when only one
   skill has that name), `acme:review`, `skill:acme:review`, and
   `skill:<repo path>` as before. Hooks have no namespace. A plugin named
@@ -762,8 +762,12 @@ Catalog links use `$GRIMOIRE_HOME/skills/NAME` and
 A skill `review` in plugin `acme` links as `acme-review` (for example
 `~/.claude/skills/acme-review` and `$GRIMOIRE_HOME/skills/acme-review`) on every
 familiar and OS; select it with `acme:review` or `skill:acme:review`. A plugin skill
-already installed under its bare name is not renamed: cast it again to get the
-new name, and `grimoire hone` handles the old owned link as before.
+already installed under its bare name (or an older plugin name) is renamed by
+[`grimoire hone`](#grimoire-hone---dry-run) or `grimoire update` when Grimoire
+owns the link (`renamed review: to acme-review`); preview with `hone --dry-run`
+or `update --check`. Links Grimoire does not own are left alone and reported as
+`skipped`: cast the skill again (`grimoire cast acme:review`) to get the new
+name. An unowned link already at the new name is reported as a `clash`.
 
 - A non-default familiar choice is stored in `~/.config/grimoire/familiar.json`.
   Changing it affects future commands only; old links stay in place.
