@@ -682,8 +682,10 @@ deeper than one group folder is not listed, and Grimoire warns that it "sits too
 deep". Hooks under the top-level `hooks/` folder may still be nested at any depth.
 
 The picker groups resources by repository path, but installation is flat within
-each kind. A basename may be used only once per kind across all bound
-repositories. A directory may contain both markers. `SKILL.md` and `HOOK.md` may start
+each kind. A link name may be used only once per kind across all bound
+repositories. The link name is the folder basename, except that a skill inside a
+plugin (see `.claude-plugin/plugin.json`) is named `<plugin>-<skill>`, so two
+plugins that both ship `review` install side by side. Hooks are never prefixed. A directory may contain both markers. `SKILL.md` and `HOOK.md` may start
 with frontmatter:
 
 ```md
@@ -732,6 +734,12 @@ Catalog links use `$GRIMOIRE_HOME/skills/NAME` and
 ~/.config/opencode/hooks/some-hook  -> /path/to/repository/hooks/.../some-hook
 ~/.codex/hooks/some-hook            -> /path/to/repository/hooks/.../some-hook
 ```
+
+A skill `review` in plugin `acme` links as `acme-review` (for example
+`~/.claude/skills/acme-review` and `$GRIMOIRE_HOME/skills/acme-review`) on every
+familiar and OS; select it with `acme:review` or `skill:acme:review`. A plugin skill
+already installed under its bare name is not renamed: cast it again to get the
+new name, and `grimoire hone` handles the old owned link as before.
 
 - A non-default familiar choice is stored in `~/.config/grimoire/familiar.json`.
   Changing it affects future commands only; old links stay in place.

@@ -117,7 +117,7 @@ func TestIndexShowsPluginNamespace(t *testing.T) {
 	if err := os.MkdirAll(openCodeHome, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(openCodeHome, "alpha")); err != nil {
+	if err := os.Symlink(target, filepath.Join(openCodeHome, "acme-alpha")); err != nil {
 		t.Fatal(err)
 	}
 	repositories := []BoundRepository{{Path: paths.Repo, Skills: []string{filepath.Join("skills", "alpha")}}}

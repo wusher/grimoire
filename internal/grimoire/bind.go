@@ -299,12 +299,12 @@ func bindingSelectionChanges(paths Paths, root string, kind ResourceKind, before
 	for _, rel := range after {
 		wanted[rel] = true
 		if !old[rel] {
-			changes = append(changes, PathChange{Action: "created catalog link", Path: filepath.Join(paths.CatalogRoot(kind), filepath.Base(rel)), Target: filepath.Join(root, rel)})
+			changes = append(changes, PathChange{Action: "created catalog link", Path: filepath.Join(paths.CatalogRoot(kind), repoLinkName(kind, root, rel)), Target: filepath.Join(root, rel)})
 		}
 	}
 	for _, rel := range before {
 		if !wanted[rel] {
-			changes = append(changes, PathChange{Action: "removed catalog link", Path: filepath.Join(paths.CatalogRoot(kind), filepath.Base(rel)), Target: filepath.Join(root, rel)})
+			changes = append(changes, PathChange{Action: "removed catalog link", Path: filepath.Join(paths.CatalogRoot(kind), repoLinkName(kind, root, rel)), Target: filepath.Join(root, rel)})
 		}
 	}
 	return changes
@@ -502,7 +502,7 @@ func UnbindSkillsWithOptions(paths Paths, chosen []Skill, options BindingOptions
 	}
 	changes := []PathChange{}
 	for _, skill := range chosen {
-		changes = append(changes, PathChange{Action: "removed catalog link", Path: filepath.Join(paths.CatalogRoot(skill.Kind), skill.Name), Target: skill.Dir})
+		changes = append(changes, PathChange{Action: "removed catalog link", Path: filepath.Join(paths.CatalogRoot(skill.Kind), skill.LinkName()), Target: skill.Dir})
 	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
 	changes = append(changes, PathChange{Action: "updated binding", Path: paths.BindingsFile()})
@@ -719,7 +719,7 @@ func bindingResourceMap(bindings []BoundRepository, kind ResourceKind) (map[stri
 		}
 		for _, rel := range selected {
 			dir := filepath.Join(binding.Path, rel)
-			name := filepath.Base(dir)
+			name := repoLinkName(kind, binding.Path, rel)
 			if previous, exists := found[name]; exists && !samePath(previous, dir) {
 				return nil, fmt.Errorf("%s %s is selected from both %s and %s", kind.Name(), name, previous, dir)
 			}

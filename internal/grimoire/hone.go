@@ -38,7 +38,7 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 
 	for _, skill := range catalog.Skills {
 		for _, home := range paths.KnownResourceHomes(skill.Kind) {
-			link := filepath.Join(home, skill.Name)
+			link := filepath.Join(home, skill.LinkName())
 			actual, linkErr := linkTarget(link)
 			if os.IsNotExist(linkErr) {
 				continue
@@ -70,7 +70,7 @@ func Hone(paths Paths, dryRun bool) ([]Change, error) {
 			changes = append(changes, Change{Action: "released", Name: filepath.Base(record.Path), Message: "link is missing or was replaced", Home: filepath.Dir(record.Path)})
 			continue
 		}
-		wanted, findErr := catalog.Find(kind.Name() + ":" + filepath.Base(record.Path))
+		wanted, findErr := catalog.findByLinkName(kind, filepath.Base(record.Path))
 		if findErr != nil {
 			changes = append(changes, Change{Action: "clash", Name: filepath.Base(record.Path), Message: "two " + kind.Plural() + " use this name. Rename one", Home: filepath.Dir(record.Path)})
 			continue

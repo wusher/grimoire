@@ -1418,7 +1418,7 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 				if kind == HookKind {
 					home = entry.HookHome
 				}
-				link := filepath.Join(home, filepath.Base(rel))
+				link := filepath.Join(home, repoLinkName(kind, repository.Path, rel))
 				state := verifyInstalledLink(link, target)
 				if kind == HookKind && entry.Name == "claude" {
 					hook := ReadHook(target, repository.Path, nil)
