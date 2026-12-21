@@ -149,7 +149,7 @@ func (b CatalogBrowser) detailFrame(skill Skill, columns, height int) []string {
 		body = append(body, "  "+line)
 	}
 	body = append(body, "", page.Centered(page.Quiet(theme.Trim("enter or esc returns to the list", page.Inner))))
-	return fitViewport(page.Bind(body, "grimoire", "where "+skill.Name, ""), size)
+	return fitViewport(page.Bind(body, "grimoire", "where "+skill.QualifiedName(), ""), size)
 }
 
 // detailLines puts each `where` field on its own line and wraps long values

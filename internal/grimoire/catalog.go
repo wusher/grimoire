@@ -256,21 +256,32 @@ func relative(root, path string) string {
 }
 
 func (c Catalog) Find(name string) (*Skill, error) {
-	kind, selector, qualified := parseResourceSelector(name)
-	if qualified {
-		matches := c.selectorMatches(selector, &kind)
+	sel := parseResourceSelector(name)
+	if sel.qualified {
+		matches := c.selectorMatches(sel, &sel.kind)
 		if len(matches) > 0 {
 			return c.resolveSelector(name, matches)
 		}
 	}
-	return c.resolveSelector(name, c.selectorMatches(name, nil))
+	return c.resolveSelector(name, c.selectorMatches(resourceSelector{value: name}, nil))
 }
 
-func (c Catalog) selectorMatches(selector string, kind *ResourceKind) []int {
+// resourceSelector is a parsed selector: [skill:|hook:][namespace:]name-or-path.
+type resourceSelector struct {
+	kind      ResourceKind
+	namespace string
+	value     string
+	qualified bool
+}
+
+func (c Catalog) selectorMatches(sel resourceSelector, kind *ResourceKind) []int {
+	return indexesOf(c.Skills, sel, kind)
+}
+
+func indexesOf(resources []Skill, sel resourceSelector, kind *ResourceKind) []int {
 	var paths []int
-	for index := range c.Skills {
-		resource := c.Skills[index]
-		if (kind == nil || resource.Kind == *kind) && resource.RepoPath() == normalizeResourceSelector(resource.Kind, selector) {
+	for index, resource := range resources {
+		if (kind == nil || resource.Kind == *kind) && (sel.namespace == "" || resource.Namespace == sel.namespace) && resource.RepoPath() == normalizeResourceSelector(resource.Kind, sel.value) {
 			paths = append(paths, index)
 		}
 	}
@@ -278,12 +289,29 @@ func (c Catalog) selectorMatches(selector string, kind *ResourceKind) []int {
 		return paths
 	}
 	var names []int
-	for index := range c.Skills {
-		if (kind == nil || c.Skills[index].Kind == *kind) && c.Skills[index].Name == selector {
+	for index, resource := range resources {
+		if (kind == nil || resource.Kind == *kind) && resource.Name == sel.value && (sel.namespace == "" || resource.Namespace == sel.namespace) {
 			names = append(names, index)
 		}
 	}
 	return names
+}
+
+// ambiguityHint lists the selectors that tell the matches apart.
+func ambiguityHint(matches []Skill) string {
+	names := make([]string, len(matches))
+	for i, match := range matches {
+		switch {
+		case match.Kind == HookKind:
+			names[i] = "hook:" + match.Name
+		case match.Namespace != "":
+			names[i] = match.QualifiedName()
+		default:
+			names[i] = match.Selector()
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, " or ")
 }
 
 func (c Catalog) resolveSelector(raw string, matches []int) (*Skill, error) {
@@ -291,25 +319,32 @@ func (c Catalog) resolveSelector(raw string, matches []int) (*Skill, error) {
 		return nil, nil
 	}
 	if len(matches) > 1 {
-		paths := make([]string, len(matches))
+		found := make([]Skill, len(matches))
 		for i, index := range matches {
-			paths[i] = c.Skills[index].Selector()
+			found[i] = c.Skills[index]
 		}
-		return nil, fmt.Errorf("%s is ambiguous; use %s", raw, strings.Join(paths, " or "))
+		return nil, fmt.Errorf("%s is ambiguous; use %s", raw, ambiguityHint(found))
 	}
 	return &c.Skills[matches[0]], nil
 }
 
-func parseResourceSelector(raw string) (ResourceKind, string, bool) {
+// parseResourceSelector accepts name, namespace:name, skill:name,
+// skill:namespace:name and hook:name. Hooks have no namespace.
+func parseResourceSelector(raw string) resourceSelector {
+	kind, rest, qualified := SkillKind, raw, false
 	if prefix, value, ok := strings.Cut(raw, ":"); ok {
 		switch prefix {
 		case "skill":
-			return SkillKind, normalizeResourceSelector(SkillKind, value), true
+			kind, rest, qualified = SkillKind, value, true
 		case "hook":
-			return HookKind, normalizeResourceSelector(HookKind, value), true
+			return resourceSelector{kind: HookKind, value: normalizeResourceSelector(HookKind, value), qualified: true}
 		}
 	}
-	return SkillKind, normalizeResourceSelector(SkillKind, raw), false
+	namespace := ""
+	if ns, value, ok := strings.Cut(rest, ":"); ok {
+		namespace, rest, qualified = ns, value, true
+	}
+	return resourceSelector{kind: kind, namespace: namespace, value: normalizeResourceSelector(kind, rest), qualified: qualified}
 }
 
 func normalizeResourceSelector(kind ResourceKind, value string) string {

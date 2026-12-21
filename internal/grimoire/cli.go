@@ -174,7 +174,7 @@ func (c *CLI) help(out io.Writer) {
 	help = append(help, content.Section("worth knowing"), "")
 	for _, note := range []string{
 		"Bind finds SKILL.md recursively and HOOK.md only below the top-level hooks/ folder.",
-		"Use skill:NAME or hook:NAME when a bare name or path is ambiguous.",
+		"Use skill:NAME, hook:NAME or acme:NAME (plugin skill) when a bare name or path is ambiguous.",
 		"The old unbind [SKILL...] form remains valid; hooks use hook:NAME.",
 		"Only Claude hooks can be activated (cast asks first). Global, OpenCode and Codex hook links are storage only.",
 		"Refresh can change code used by separately activated hooks; review updates before refreshing.",
@@ -459,7 +459,7 @@ func tocSkillBodyFor(familiar string, page Page, theme Theme, skills []Skill, mu
 			if skill.Kind != HookKind && isInstalled {
 				installed++
 			}
-			name := skill.Name
+			name := skill.QualifiedName()
 			if skill.Kind == HookKind {
 				name = theme.Tag("hook", Magenta) + "hook:" + name
 			}
@@ -1073,19 +1073,19 @@ func (c *CLI) chooseSkills(args []string, skills []Skill, scope, command string)
 		chosen := make([]Skill, 0, len(args))
 		seen := map[string]bool{}
 		for _, wanted := range args {
-			kind, selector, qualified := parseResourceSelector(wanted)
-			matches := matchResourceSelectors(skills, selector, &kind)
-			if !qualified || len(matches) == 0 {
-				matches = matchResourceSelectors(skills, wanted, nil)
+			sel := parseResourceSelector(wanted)
+			matches := matchResourceSelectors(skills, sel, &sel.kind)
+			if !sel.qualified || len(matches) == 0 {
+				matches = matchResourceSelectors(skills, resourceSelector{value: wanted}, nil)
 			}
 			if len(matches) == 0 {
 				return nil, fmt.Errorf("no %s skill called %s (or hook with that selector)", scope, wanted)
 			}
 			if len(matches) > 1 {
-				if qualified {
-					return nil, fmt.Errorf("%s matches more than one resource; use the repository path, for example %s:<group>/%s", wanted, kind.Name(), selector)
+				if sel.qualified && sel.namespace == "" && !hasNamespaced(matches) {
+					return nil, fmt.Errorf("%s matches more than one resource; use the repository path, for example %s:<group>/%s", wanted, sel.kind.Name(), sel.value)
 				}
-				return nil, fmt.Errorf("%s matches more than one resource; use skill:%s or hook:%s", wanted, selector, selector)
+				return nil, fmt.Errorf("%s matches more than one resource; use %s", wanted, ambiguityHint(matches))
 			}
 			if !seen[matches[0].identity()] {
 				seen[matches[0].identity()] = true
@@ -1109,21 +1109,28 @@ func (c *CLI) chooseSkills(args []string, skills []Skill, scope, command string)
 	return picker.Pick(skills)
 }
 
-func matchResourceSelectors(resources []Skill, selector string, kind *ResourceKind) []Skill {
+func matchResourceSelectors(resources []Skill, sel resourceSelector, kind *ResourceKind) []Skill {
 	var matches []Skill
-	for _, resource := range resources {
-		if (kind == nil || resource.Kind == *kind) && (resource.RepoPath() == normalizeResourceSelector(resource.Kind, selector) || resource.Name == selector) {
-			matches = append(matches, resource)
-		}
+	for _, index := range indexesOf(resources, sel, kind) {
+		matches = append(matches, resources[index])
 	}
 	return matches
+}
+
+func hasNamespaced(resources []Skill) bool {
+	for _, resource := range resources {
+		if resource.Namespace != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func resourceDisplayName(resource Skill) string {
 	if resource.Kind == HookKind {
 		return "hook:" + resource.Name
 	}
-	return resource.Name
+	return resource.QualifiedName()
 }
 
 func (c *CLI) index(args []string) (int, error) {
@@ -1291,7 +1298,7 @@ func (c *CLI) showIndex(repositories []BoundRepository) {
 			}
 		}
 		for _, skill := range skills {
-			appendLink(resourceDisplayName(Skill{Kind: skill.Kind, Name: skill.Name}), Green, skill.Link, skill.Target)
+			appendLink(resourceDisplayName(Skill{Kind: skill.Kind, Name: skill.Name, Namespace: skill.Namespace}), Green, skill.Link, skill.Target)
 		}
 		if len(familiar.Active) > 0 {
 			body = append(body, "    "+theme.Paint("active hooks · registered in "+shortPath(familiar.Active[0].Settings, c.Paths.Home), Amber))
@@ -1349,10 +1356,11 @@ type indexedActiveHook struct {
 }
 
 type indexedFamiliarSkill struct {
-	Name   string
-	Kind   ResourceKind
-	Link   string
-	Target string
+	Name      string
+	Namespace string
+	Kind      ResourceKind
+	Link      string
+	Target    string
 }
 
 // linkCounts returns verified skill links and linked-only hook links.
@@ -1435,7 +1443,11 @@ func indexFamiliars(paths Paths, repositories []BoundRepository) []indexedFamili
 					entry.Blocked++
 					continue
 				}
-				entry.Skills = append(entry.Skills, indexedFamiliarSkill{Name: filepath.Base(rel), Kind: kind, Link: link, Target: target})
+				namespace := ""
+				if kind == SkillKind {
+					namespace, _ = pluginNamespace(target, repository.Path)
+				}
+				entry.Skills = append(entry.Skills, indexedFamiliarSkill{Name: filepath.Base(rel), Namespace: namespace, Kind: kind, Link: link, Target: target})
 			}
 		}
 		sort.Slice(entry.Skills, func(i, j int) bool {
