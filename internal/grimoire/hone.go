@@ -163,9 +163,9 @@ func honeNamespaceRenames(paths Paths, dryRun bool) ([]Change, error) {
 		for _, rel := range binding.Skills {
 			sources = append(sources, filepath.Join(binding.Path, filepath.FromSlash(rel)))
 		}
-		found := namespaceRenames(paths, ownership, sources, func(source string) string {
+		found := namespaceRenames(paths, ownership, sources, func(source string) (string, string) {
 			rel, _ := filepath.Rel(binding.Path, source)
-			return repoLinkName(SkillKind, binding.Path, rel)
+			return repoLinkAndSelector(binding.Path, rel)
 		})
 		result.renames = append(result.renames, found.renames...)
 		result.changes = append(result.changes, found.changes...)

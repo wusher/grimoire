@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // namespaceChange describes one outcome of the namespace rename step.
@@ -28,19 +29,19 @@ type namespaceResult struct {
 // current link name of their source (an older bare name, or an older plugin
 // name). wantName returns the link name for a source directory. It reads the
 // disk only; it changes nothing.
-func namespaceRenames(paths Paths, ownership ownershipState, sources []string, wantName func(source string) string) namespaceResult {
+func namespaceRenames(paths Paths, ownership ownershipState, sources []string, wantName func(source string) (link, selector string)) namespaceResult {
 	var result namespaceResult
 	for _, source := range sources {
-		want := wantName(source)
+		want, selector := wantName(source)
 		for _, home := range paths.KnownResourceHomes(SkillKind) {
-			result.scanHome(ownership, home, source, want)
+			result.scanHome(ownership, home, source, want, selector)
 		}
 		result.dropStaleCatalogLinks(paths, source, want)
 	}
 	return result
 }
 
-func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want string) {
+func (result *namespaceResult) scanHome(ownership ownershipState, home, source, want, selector string) {
 	entries, err := os.ReadDir(home)
 	if err != nil {
 		return
@@ -57,9 +58,13 @@ func (result *namespaceResult) scanHome(ownership ownershipState, home, source, 
 			continue
 		}
 		if !ownershipProves(ownership, oldLink) {
+			folder := filepath.Base(source)
+			if want == folder || (oldName != folder && !strings.HasSuffix(oldName, "-"+folder)) {
+				continue // no rename is pending, or an alias Grimoire never makes
+			}
 			result.changes = append(result.changes, namespaceChange{
 				Action: "skipped", Name: oldName, Home: home,
-				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", want),
+				Message: fmt.Sprintf("not created by Grimoire; cast %s to use the new name", selector),
 			})
 			continue
 		}
