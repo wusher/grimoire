@@ -426,5 +426,26 @@ func TestHoneSkippedHintDisambiguatesSharedPluginName(t *testing.T) {
 	}
 	if !seen {
 		t.Fatalf("no skipped change: %#v", changes)
+
+func TestUpdatePluginSkillPlainMovePreviewsMove(t *testing.T) {
+	paths, origin, clone := moveSetup(t, `{"name":"acme"}`)
+	if err := os.MkdirAll(filepath.Join(origin, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(origin, "skills", "old"), filepath.Join(origin, "tools", "old")); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, origin, "move")
+	snapshot := stateSnapshot(t, paths, clone)
+	code, out := runUpdate(t, paths, true, "--check")
+	if code != 0 || !strings.Contains(out, "would move old") || strings.Contains(out, "would rename") {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	if stateSnapshot(t, paths, clone) != snapshot {
+		t.Fatal("--check changed state")
+	}
+	code, out = runUpdate(t, paths, true)
+	if code != 0 || !strings.Contains(out, "moved old") {
+		t.Fatalf("code=%d out=%s", code, out)
 	}
 }
