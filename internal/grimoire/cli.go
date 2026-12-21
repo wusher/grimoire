@@ -1741,6 +1741,9 @@ func (c *CLI) warnTooDeep(catalog Catalog) {
 		message := path + " sits too deep. One group folder is the limit."
 		c.writeResponsive(c.Err, "warn", Amber, message, Amber)
 	}
+	for _, problem := range catalog.BadPlugins {
+		c.writeResponsive(c.Err, "warn", Amber, problem, Amber)
+	}
 	for _, problem := range catalog.Unsafe {
 		c.writeResponsive(c.Err, "warn", Amber, "Skipped unsafe hook "+problem, Amber)
 	}

@@ -17,13 +17,16 @@ type Skill struct {
 	Repository   string
 	DeclaredName string
 	Description  string
+	// Namespace is the name of the plugin that contains this resource, if any.
+	Namespace string
 	// Hook holds parsed HOOK.md activation frontmatter; nil for skills.
 	Hook *HookSpec
 	// hookActive is true when the Claude settings.json registers this hook's
 	// command. It is read at catalog load; it is never inferred from links.
-	hookActive      bool
-	repositoryLabel string
-	homes           []string
+	hookActive       bool
+	namespaceProblem string
+	repositoryLabel  string
+	homes            []string
 }
 
 type ResourceKind string
@@ -50,14 +53,14 @@ func (kind ResourceKind) Marker() string {
 }
 
 func ReadSkill(dir, skillsRoot string, homes []string) Skill {
-	return readResource(dir, skillsRoot, homes, SkillKind)
+	return readResource(dir, skillsRoot, skillsRoot, homes, SkillKind)
 }
 
 func ReadHook(dir, repositoryRoot string, homes []string) Skill {
-	return readResource(dir, repositoryRoot, homes, HookKind)
+	return readResource(dir, repositoryRoot, repositoryRoot, homes, HookKind)
 }
 
-func readResource(dir, resourceRoot string, homes []string, kind ResourceKind) Skill {
+func readResource(dir, resourceRoot, repositoryRoot string, homes []string, kind ResourceKind) Skill {
 	abs, _ := absolute(dir)
 	root, _ := absolute(resourceRoot)
 	skill := Skill{Kind: kind, Dir: abs, Name: filepath.Base(abs), Repository: root, homes: append([]string(nil), homes...)}
@@ -68,6 +71,7 @@ func readResource(dir, resourceRoot string, homes []string, kind ResourceKind) S
 			skill.Group = filepath.Base(parent)
 		}
 	}
+	skill.Namespace, skill.namespaceProblem = pluginNamespace(abs, mustAbsolute(repositoryRoot))
 	front := readFrontmatter(filepath.Join(abs, kind.Marker()))
 	skill.DeclaredName = front["name"]
 	skill.Description = front["description"]
@@ -76,6 +80,19 @@ func readResource(dir, resourceRoot string, homes []string, kind ResourceKind) S
 		skill.Hook = &spec
 	}
 	return skill
+}
+
+// QualifiedName returns namespace:name, or just name without a plugin namespace.
+func (s Skill) QualifiedName() string {
+	if s.Namespace == "" {
+		return s.Name
+	}
+	return s.Namespace + ":" + s.Name
+}
+
+func mustAbsolute(path string) string {
+	abs, _ := absolute(path)
+	return abs
 }
 
 func (s Skill) RepoPath() string {

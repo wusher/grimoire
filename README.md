@@ -662,6 +662,14 @@ my-repo/hooks/preflight/HOOK.md
 my-repo/hooks/git/pre-commit/HOOK.md
 ```
 
+A skill (or hook) inside a folder that has `.claude-plugin/plugin.json` gets
+that plugin's `name` as its namespace. The search runs from the skill folder up
+to the repository root, both included, and the nearest `plugin.json` wins. The
+name must be 1 to 64 letters, digits, `-`, `_` or `.`. A `plugin.json` that is
+a symlink or not a regular file, is bigger than 1 MiB, is not valid JSON, or
+has a missing or unsafe `name` gives no namespace and one warning. Install
+names do not change yet.
+
 The `GRIMOIRE_REPO` catalog override is stricter for skills: it scans the
 repository's `skills/` folder (or the repository root when there is none) to
 only two levels, `skills/<skill>` or `skills/<group>/<skill>`. A `SKILL.md`

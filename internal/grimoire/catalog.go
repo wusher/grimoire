@@ -16,8 +16,11 @@ type Catalog struct {
 	Skills  []Skill
 	TooDeep []string
 	// Unsafe lists hook sources skipped because they failed use-time validation.
-	Unsafe  []string
-	Clashes map[string][]Skill
+	Unsafe []string
+	// BadPlugins lists warnings for unusable .claude-plugin/plugin.json files.
+	BadPlugins []string
+	repoRoot   string
+	Clashes    map[string][]Skill
 }
 
 func LoadCatalog(paths Paths) (Catalog, error) {
@@ -37,7 +40,11 @@ func loadCatalog(paths Paths) (Catalog, error) {
 		if err != nil {
 			return Catalog{}, err
 		}
-		catalog := Catalog{Root: roots[0], Roots: roots, Homes: paths.SkillsHomes(), Clashes: map[string][]Skill{}}
+		repository, err := absolute(paths.Repo)
+		if err != nil {
+			return Catalog{}, err
+		}
+		catalog := Catalog{Root: roots[0], Roots: roots, Homes: paths.SkillsHomes(), Clashes: map[string][]Skill{}, repoRoot: repository}
 		for _, root := range roots {
 			if _, err := os.Stat(root); os.IsNotExist(err) {
 				continue
@@ -47,10 +54,6 @@ func loadCatalog(paths Paths) (Catalog, error) {
 			if err := catalog.walk(root, root, 0, SkillKind, paths.SkillsHomes()); err != nil {
 				return Catalog{}, err
 			}
-		}
-		repository, err := absolute(paths.Repo)
-		if err != nil {
-			return Catalog{}, err
 		}
 		hooksRoot := filepath.Join(repository, "hooks")
 		if info, statErr := os.Lstat(hooksRoot); statErr == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
@@ -101,7 +104,7 @@ func loadCatalog(paths Paths) (Catalog, error) {
 						continue
 					}
 				}
-				catalog.Skills = append(catalog.Skills, readResource(dir, binding.Path, selection.homes, selection.kind))
+				catalog.Skills = append(catalog.Skills, readResource(dir, binding.Path, binding.Path, selection.homes, selection.kind))
 			}
 		}
 	}
@@ -143,10 +146,17 @@ func (c *Catalog) walkAll(root string, kind ResourceKind, homes []string) error 
 					return nil
 				}
 			}
-			c.Skills = append(c.Skills, readResource(dir, filepath.Dir(root), homes, kind))
+			c.Skills = append(c.Skills, readResource(dir, filepath.Dir(root), c.repositoryRoot(filepath.Dir(root)), homes, kind))
 		}
 		return nil
 	})
+}
+
+func (c *Catalog) repositoryRoot(fallback string) string {
+	if c.repoRoot != "" {
+		return c.repoRoot
+	}
+	return fallback
 }
 
 func (c *Catalog) finish() {
@@ -160,6 +170,7 @@ func (c *Catalog) finish() {
 		return c.Skills[i].Name < c.Skills[j].Name
 	})
 	sort.Strings(c.TooDeep)
+	c.BadPlugins = collectBadPlugins(c.Skills)
 	byName := map[string][]Skill{}
 	for _, skill := range c.Skills {
 		key := skill.Kind.Name() + ":" + skill.Name
@@ -204,7 +215,7 @@ func (c *Catalog) walk(root, dir string, depth int, kind ResourceKind, homes []s
 			if depth > 1 {
 				c.TooDeep = append(c.TooDeep, relative(root, path))
 			} else {
-				c.Skills = append(c.Skills, readResource(path, root, homes, kind))
+				c.Skills = append(c.Skills, readResource(path, root, c.repositoryRoot(root), homes, kind))
 			}
 			continue
 		}

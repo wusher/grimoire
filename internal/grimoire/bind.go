@@ -112,7 +112,7 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		key := kind.Name() + "\x00" + dir
 		if !samePath(dir, root) && !seen[key] {
 			seen[key] = true
-			skills = append(skills, readResource(dir, root, homes, kind))
+			skills = append(skills, readResource(dir, root, root, homes, kind))
 		}
 		return nil
 	})
@@ -125,6 +125,7 @@ func discoverRepositoryResources(cwd string, skillHomes, hookHomes []string, inc
 		}
 		return skills[i].RepoPath() < skills[j].RepoPath()
 	})
+	diagnostics = append(diagnostics, collectBadPlugins(skills)...)
 	return root, skills, diagnostics, nil
 }
 
@@ -416,7 +417,7 @@ func BoundSkills(paths Paths) ([]Skill, error) {
 			{SkillKind, binding.Skills, paths.SkillsHomes()}, {HookKind, binding.Hooks, paths.HooksHomes()},
 		} {
 			for _, rel := range selection.paths {
-				skill := readResource(filepath.Join(binding.Path, rel), binding.Path, selection.homes, selection.kind)
+				skill := readResource(filepath.Join(binding.Path, rel), binding.Path, binding.Path, selection.homes, selection.kind)
 				if len(bindings) > 1 {
 					skill.repositoryLabel = binding.Path
 				}
