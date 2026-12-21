@@ -3,6 +3,7 @@ package grimoire
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -133,5 +134,81 @@ func TestPluginClashRules(t *testing.T) {
 	c.finish()
 	if len(c.Clashes) != 1 {
 		t.Fatalf("%v", c.Clashes)
+	}
+}
+
+func TestWhereUsesPluginLinkName(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	a := pluginRepo(t, paths, "a", "acme", "review")
+	if r := BindSkills(paths, a.Repository, []Skill{a}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	if r := Install(paths, a); r.Status != Installed {
+		t.Fatalf("%#v", r)
+	}
+	code, body := runWhere(t, paths, "acme:review")
+	if code != 0 {
+		t.Fatalf("where = %d: %s", code, body)
+	}
+	for _, want := range []string{
+		"catalog_link=" + filepath.Join(paths.Binding(), "acme-review"),
+		"status=linked",
+		"installed=" + filepath.Join(paths.ClaudeHome, "skills", "acme-review"),
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in %s", want, body)
+		}
+	}
+}
+
+func TestHoneAdoptsExistingPluginLink(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	a := pluginRepo(t, paths, "a", "acme", "review")
+	if r := BindSkills(paths, a.Repository, []Skill{a}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	link := filepath.Join(paths.ClaudeHome, "skills", "acme-review")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := createSymlink(a.Dir, link, true); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Hone(paths, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := false
+	for _, c := range changes {
+		if c.Action == "clash" || c.Action == "removed" || c.Action == "released" {
+			t.Fatalf("hone %#v", c)
+		}
+		adopted = adopted || c.Action == "adopted"
+	}
+	if !adopted {
+		t.Fatalf("%#v", changes)
+	}
+	ownership, _ := configuredOwnership(paths)
+	if _, ok := ownership.target(link); !ok {
+		t.Fatal("not owned")
+	}
+}
+
+func TestRepositoryIssuesPluginSkillHealthy(t *testing.T) {
+	paths := testPaths(t)
+	paths.Repo = ""
+	a := pluginRepo(t, paths, "a", "acme", "review")
+	if r := BindSkills(paths, a.Repository, []Skill{a}); !r.OK() {
+		t.Fatal(r.Message)
+	}
+	bindings, err := configuredBindings(paths)
+	if err != nil || len(bindings) != 1 {
+		t.Fatalf("%v %v", bindings, err)
+	}
+	missing, broken, err := repositoryIssues(paths, bindings[0])
+	if err != nil || missing != 0 || broken != 0 {
+		t.Fatalf("%d %d %v", missing, broken, err)
 	}
 }
