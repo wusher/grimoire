@@ -125,10 +125,14 @@ func skillMatchScoreWith(query string, skill Skill, extra ...string) (int, bool)
 		return 0, true
 	}
 	tokens := []string{skill.Name, skill.Group, skill.Kind.Name()}
-	if skill.Namespace != "" {
-		tokens = append(tokens, skill.Namespace, skill.QualifiedName())
+	namespace := ""
+	if skill.Kind == SkillKind {
+		namespace = skill.Namespace
 	}
-	for _, field := range append([]string{skill.Name, skill.Namespace, skill.Group, skill.Description}, extra...) {
+	if namespace != "" {
+		tokens = append(tokens, namespace, skill.QualifiedName())
+	}
+	for _, field := range append([]string{skill.Name, namespace, skill.Group, skill.Description}, extra...) {
 		tokens = append(tokens, strings.FieldsFunc(field, func(mark rune) bool {
 			return !unicode.IsLetter(mark) && !unicode.IsNumber(mark)
 		})...)

@@ -179,3 +179,33 @@ func TestBadPluginDiscoverDiagnosticsAndStderr(t *testing.T) {
 		t.Fatalf("out=%q err=%q", out.String(), errBuf.String())
 	}
 }
+
+func TestPluginHookNotNamespaced(t *testing.T) {
+	repo := t.TempDir()
+	writePlugin(t, repo, `{"name":"acme"}`)
+	hookDir := filepath.Join(repo, "hooks", "guard")
+	if err := os.MkdirAll(hookDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hookDir, "HOOK.md"), []byte("---\nname: guard\ndescription: d\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hook := readResource(hookDir, filepath.Join(repo, "hooks"), repo, nil, HookKind)
+	if got := hook.QualifiedName(); got != "guard" {
+		t.Fatalf("QualifiedName = %q", got)
+	}
+	for _, line := range whereResourceLines(Paths{}, hook) {
+		for _, f := range line {
+			if strings.HasPrefix(f, "namespace=") {
+				t.Fatalf("hook has %q", f)
+			}
+		}
+	}
+	if _, ok := skillMatchScoreWith("acme", hook); ok {
+		t.Fatal("search for plugin name matched hook")
+	}
+	skill := Skill{Kind: SkillKind, Name: "review", Namespace: "acme"}
+	if _, ok := skillMatchScoreWith("acme", skill); !ok {
+		t.Fatal("skill should match plugin name")
+	}
+}
